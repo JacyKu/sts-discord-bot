@@ -1,0 +1,15 @@
+{
+    "name": "discord-bot",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "description": "STS Discord app: search items, share builds, and more. Works as a user-installed personal app or a server app.",
+    "scripts": {
+        "register": "node src/register.js",
+        "start": "node src/index.js",
+        "dev": "node src/index.js"
+    },
+    "dependencies": {
+        "discord.js": "^14.16.3"
+    }
+}
