@@ -85,26 +85,84 @@ export const COMMANDS = [
     },
 ];
 
-// snake_case -> "Title Case", with _percent turned into %.
-function humanizeStat(stat) {
-    return String(stat)
-        .replace(/_percent$/, '%')
+// Stat rendering mirrors the site (StatFormatter): the display format is
+// inferred from the stat key's naming convention and its value.
+//   - "curse_*" / "*_fragility" / plain curse names -> "Curse of the Veil 3"
+//   - "*_percent" / "*_flat"    -> attribute ("+15% Speed", "+5 ...")
+//   - "*_base"                  -> base stat ("1.6 Attack Speed")
+//   - plain name + positive int -> enchant ("Absorbing Barrier 4")
+//   - anything else             -> attribute
+const PLAIN_ATTRIBUTES = new Set(['armor', 'agility']);
+const PLAIN_CURSES = new Set(['two_handed', 'starvation', 'ineptitude', 'cumbersome', 'oversized']);
+const HIDDEN_STATS = new Set(['noglint']);
+
+function inferStatFormat(name, value) {
+    if (PLAIN_ATTRIBUTES.has(name)) return 'attribute';
+    if (name.startsWith('curse_') || name.endsWith('_fragility') || PLAIN_CURSES.has(name)) return 'curse';
+    if (name.endsWith('_percent') || name.endsWith('_flat')) return 'attribute';
+    if (name.endsWith('_base')) return 'base';
+    if (Number.isInteger(value) && value >= 1) return 'enchant';
+    return 'attribute';
+}
+
+function formatStat(name, value) {
+    if (HIDDEN_STATS.has(name)) return null;
+    if (value === undefined || value === null) return null;
+    const human = name
         .split('_')
+        .filter((part) => part !== 'm' && part !== 'p' && part !== 'bow' && part !== 'tool')
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(' ');
+        .join(' ')
+        .replace(' Of ', ' of ')
+        .replace(' The ', ' the ')
+        .replace('Jungles', "Jungle's");
+    const format = inferStatFormat(name, value);
+    switch (format) {
+        case 'enchant':
+        case 'curse':
+            return `${human} ${value}`;
+        case 'base':
+            return `${value} ${human.replace(' Base', '').replace(' Flat', '')}`;
+        default: {
+            const percent = human.includes(' Percent') || human === 'Spell Power Base';
+            const sign = Number(value) > 0 ? '+' : '';
+            return `${sign}${value}${percent ? '%' : ''} ${human.replace(' Percent', '').replace(' Base', '').replace(' Flat', '')}`;
+        }
+    }
+}
+
+// Rank for sorting (enchants first, then attributes, base stats, curses).
+function statRank(format) {
+    switch (format) {
+        case 'enchant':
+            return 0;
+        case 'attribute':
+            return 1;
+        case 'base':
+            return 2;
+        default:
+            return 3;
+    }
 }
 
 function statLines(item) {
     if (!item || !item.stats) return [];
-    return Object.entries(item.stats)
-        .map(([stat, v]) => {
-            const value = typeof v === 'object' && v !== null && 'value' in v ? v.value : v;
-            if (value === undefined || value === null) return null;
-            const sign = typeof value === 'number' && value > 0 ? '+' : '';
-            return `${sign}${value} ${humanizeStat(stat)}`;
-        })
-        .filter(Boolean);
+    const entries = [];
+    for (const [name, v] of Object.entries(item.stats)) {
+        const value = typeof v === 'object' && v !== null && 'value' in v ? v.value : v;
+        const line = formatStat(name, value);
+        if (line !== null) entries.push({ name, line, format: inferStatFormat(name, value) });
+    }
+    entries.sort((a, b) => {
+        const rankDiff = statRank(a.format) - statRank(b.format);
+        if (rankDiff !== 0) return rankDiff;
+        return a.name.localeCompare(b.name);
+    });
+    return entries.map((e) => e.line);
 }
+
+// Exported for tests.
+export { formatStat, statLines };
 
 // Render a build as a plain Discord link with its name hyperlinked (the
 // site's page does the previewing via its OpenGraph tags).
