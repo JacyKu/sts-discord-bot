@@ -27,6 +27,15 @@ export const COMMANDS = [
                         required: true,
                         autocomplete: true,
                     },
+                    {
+                        type: 4,
+                        name: 'level',
+                        description: 'Masterwork level to show (pick from the list above; defaults to max)',
+                        required: false,
+                        autocomplete: true,
+                        min_value: 0,
+                        max_value: 6,
+                    },
                 ],
             },
         ],
@@ -172,11 +181,21 @@ function buildLink(build) {
 }
 
 const handlers = {
-    async itemsInfo({ name }) {
-        const { item } = await getItem(name);
+    async itemsInfo({ name, level }) {
+        const { item } = await getItem(name, level != null ? Number(level) : null);
         if (!item) {
             return {
                 content: `No item named "${name}" found. Try /items info and pick from the list.`,
+                flags: MessageFlags.Ephemeral,
+            };
+        }
+        // Autocomplete is advisory: reject a typed level that the item
+        // doesn't actually have, and tell the user what is available.
+        if (level != null && Array.isArray(item.masterworkLevels) && !item.masterworkLevels.includes(Number(level))) {
+            return {
+                content: `${item.name} does not have masterwork level ${level}. Available: ${item.masterworkLevels.join(
+                    ', '
+                )}.`,
                 flags: MessageFlags.Ephemeral,
             };
         }
@@ -196,7 +215,12 @@ const handlers = {
                 { name: 'Base Item', value: item.base_item || '-', inline: true }
             );
         if (Number(item.masterwork) > 0) {
-            embed.addFields({ name: 'Masterwork', value: `Level ${item.masterwork}`, inline: true });
+            const max = Number(item.masterworkMax) || Number(item.masterwork);
+            embed.addFields({
+                name: 'Masterwork',
+                value: max > Number(item.masterwork) ? `Level ${item.masterwork} / ${max}` : `Level ${item.masterwork}`,
+                inline: true,
+            });
         }
         const stats = statLines(item).slice(0, 18);
         if (stats.length > 0) {
@@ -285,8 +309,8 @@ const handlers = {
                     .setColor(ACCENT)
                     .addFields(
                         {
-                            name: '/items info <name>',
-                            value: 'Pick an item (auto-lists above the input bar) and see its details.',
+                            name: '/items info <name> [level]',
+                            value: 'Pick an item (auto-lists above the input bar) and see its details. An optional masterwork level (auto-lists the levels the item actually has) shows that tier of stats; the max is shown by default.',
                         },
                         { name: '/builds search <query?>', value: 'Search the public build database.' },
                         { name: '/builds mine', value: 'List your own builds.' },
@@ -355,7 +379,9 @@ export async function handleAutocomplete(interaction) {
     if (!focused) return;
 
     const timeout = () =>
-        new Promise((_, reject) => setTimeout(() => reject(new Error('autocomplete timed out')), AUTOCOMPLETE_TIMEOUT_MS));
+        new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('autocomplete timed out')), AUTOCOMPLETE_TIMEOUT_MS)
+        );
     const cached = (key, load) => {
         const hit = autocompleteCache.get(key);
         if (hit && Date.now() - hit.at < AUTOCACHE_TTL_MS) return Promise.resolve(hit.value);
@@ -371,6 +397,19 @@ export async function handleAutocomplete(interaction) {
             const query = String(focused.value || '').trim();
             const results = await Promise.race([cached(`items:${query}`, () => searchItems(query, 25)), timeout()]);
             choices = results.results.slice(0, 25).map((r) => ({ name: r.name.slice(0, 100), value: r.name }));
+        } else if (interaction.commandName === 'items' && sub === 'info' && focused.name === 'level') {
+            // The level picker lists the available masterwork levels of the
+            // item already chosen in the name field (levels are exact - the
+            // site returns every level the item actually has).
+            const itemName = interaction.options.getString('name');
+            if (itemName) {
+                const { item } = await Promise.race([
+                    cached(`itemlevels:${itemName}`, () => getItem(itemName)),
+                    timeout(),
+                ]);
+                const levels = Array.isArray(item?.masterworkLevels) ? item.masterworkLevels : [];
+                choices = levels.slice(0, 25).map((lv) => ({ name: `Level ${lv}`, value: Number(lv) }));
+            }
         } else if (interaction.commandName === 'builds' && sub === 'send' && focused.name === 'build') {
             const userId = interaction.user.id;
             const { builds } = await Promise.race([cached(`builds:${userId}`, () => getMyBuilds(userId)), timeout()]);

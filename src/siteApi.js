@@ -50,9 +50,11 @@ export async function fetchTexture(name) {
     return { buffer, contentType: res.headers.get('content-type') || 'image/png' };
 }
 
-// /api/v1/items?name=... -> { item }
-export function getItem(name) {
-    return get('/api/v1/items?name=' + encodeURIComponent(name));
+// /api/v1/items?name=...&masterwork=... -> { item }. Without masterwork the
+// site returns the item's highest masterwork variant (max by default).
+export function getItem(name, masterwork) {
+    const qs = masterwork != null ? '&masterwork=' + encodeURIComponent(String(masterwork)) : '';
+    return get('/api/v1/items?name=' + encodeURIComponent(name) + qs);
 }
 
 // /api/v1/builds/<id>/card -> public build card (404 for private builds).
