@@ -2,7 +2,7 @@
 // Works as a user-installed personal app (no server membership needed) or as
 // a server app - see the install links printed by `npm run register`.
 import './env.js';
-import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
+import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { handleCommand, handleAutocomplete } from './commands.js';
 
 const token = process.env.DISCORD_TOKEN;
@@ -16,6 +16,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
 client.once(Events.ClientReady, (c) => {
     console.log(`Logged in as ${c.user.tag} (${c.user.id})`);
+    c.user.setActivity('Everyone wants to be my enemy', { type: ActivityType.Custom });
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
