@@ -340,35 +340,63 @@ export async function handleCommand(interaction, client) {
 // Autocomplete for option pickers: /items info <name> lists matching item
 // names above the input bar; /builds send <build> lists the caller's own
 // builds, filtered by what they typed.
+//
+// Discord gives autocomplete 3 seconds to respond - a slow site fetch past
+// that window makes respond() fail with 10062 (Unknown interaction). The
+// fetch races a timeout and an empty response is always sent on failure, so
+// the picker just shows no options instead of erroring.
+const AUTOCOMPLETE_TIMEOUT_MS = 2500;
+const autocompleteCache = new Map();
+const AUTOCACHE_TTL_MS = 5 * 60 * 1000;
+
 export async function handleAutocomplete(interaction) {
     const sub = interaction.options.getSubcommand(false);
     const focused = interaction.options.getFocused(true);
     if (!focused) return;
 
-    if (interaction.commandName === 'items' && sub === 'info' && focused.name === 'name') {
-        const query = String(focused.value || '').trim();
-        const { results } = await searchItems(query, 25);
-        await interaction.respond(results.slice(0, 25).map((r) => ({ name: r.name.slice(0, 100), value: r.name })));
-        return;
-    }
+    const timeout = () =>
+        new Promise((_, reject) => setTimeout(() => reject(new Error('autocomplete timed out')), AUTOCOMPLETE_TIMEOUT_MS));
+    const cached = (key, load) => {
+        const hit = autocompleteCache.get(key);
+        if (hit && Date.now() - hit.at < AUTOCACHE_TTL_MS) return Promise.resolve(hit.value);
+        return load().then((value) => {
+            autocompleteCache.set(key, { at: Date.now(), value });
+            return value;
+        });
+    };
 
-    if (interaction.commandName === 'builds' && sub === 'send' && focused.name === 'build') {
-        const { builds } = await getMyBuilds(interaction.user.id);
-        const query = String(focused.value || '').toLowerCase();
-        const choices = builds
-            .filter((b) => {
-                if (!query) return true;
-                const haystack = [b.name, b.class, b.spec, b.region, b.id].filter(Boolean).join(' ').toLowerCase();
-                return haystack.includes(query);
-            })
-            .slice(0, 25)
-            .map((b) => ({
-                name: (b.name || [b.region, b.class, b.spec].filter(Boolean).join(' · ') || `Build ${b.id}`).slice(
-                    0,
-                    100
-                ),
-                value: b.id,
-            }));
+    try {
+        let choices = [];
+        if (interaction.commandName === 'items' && sub === 'info' && focused.name === 'name') {
+            const query = String(focused.value || '').trim();
+            const results = await Promise.race([cached(`items:${query}`, () => searchItems(query, 25)), timeout()]);
+            choices = results.results.slice(0, 25).map((r) => ({ name: r.name.slice(0, 100), value: r.name }));
+        } else if (interaction.commandName === 'builds' && sub === 'send' && focused.name === 'build') {
+            const userId = interaction.user.id;
+            const { builds } = await Promise.race([cached(`builds:${userId}`, () => getMyBuilds(userId)), timeout()]);
+            const query = String(focused.value || '').toLowerCase();
+            choices = builds
+                .filter((b) => {
+                    if (!query) return true;
+                    const haystack = [b.name, b.class, b.spec, b.region, b.id].filter(Boolean).join(' ').toLowerCase();
+                    return haystack.includes(query);
+                })
+                .slice(0, 25)
+                .map((b) => ({
+                    name: (b.name || [b.region, b.class, b.spec].filter(Boolean).join(' · ') || `Build ${b.id}`).slice(
+                        0,
+                        100
+                    ),
+                    value: b.id,
+                }));
+        }
         await interaction.respond(choices);
+    } catch (err) {
+        console.error('Autocomplete failed:', err.message);
+        try {
+            await interaction.respond([]);
+        } catch (e) {
+            // interaction already expired; nothing more to do
+        }
     }
 }
