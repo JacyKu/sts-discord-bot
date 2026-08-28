@@ -3,6 +3,37 @@ import { SITE_URL, searchItems, getItem, getBuildCard, searchBuilds, getMyBuilds
 
 const ACCENT = 0x33ccff;
 
+// Rarity / tier colors, matching the site's item tile colors
+// (app/_src/styles/Items.module.css). Unknown or unset tiers fall back to
+// the site's default tier gray.
+const TIER_COLORS = {
+    uncommon: 0xbebebe,
+    base: 0xfcf774,
+    unique: 0xc6a0c6,
+    rare: 0x49c0e2,
+    artifact: 0xce2d27,
+    epic: 0xb114e0,
+    legendary: 0xfcd400,
+    patron: 0x80d817,
+    fish: 0x1dcc9a,
+    tier5: 0x54fc54,
+};
+const TIER_DEFAULT = 0x545454;
+
+function tierColor(item) {
+    const tier = item && item.tier;
+    if (!tier) return TIER_DEFAULT;
+    const key = String(tier)
+        .toLowerCase()
+        .replace(/[\s']+/g, '');
+    // Site quirk: Tier 3 rings render with the Tier 5 (green) color.
+    if (key === 'tier3' && item.region === 'Ring') return TIER_COLORS.tier5;
+    return (
+        TIER_COLORS[key] ||
+        (key.startsWith('tier') && Number(key.replace('tier', '')) === 5 ? TIER_COLORS.tier5 : TIER_DEFAULT)
+    );
+}
+
 // Slash command definitions, registered globally. Both integration types are
 // declared so the app can be installed to a server (0) or to a personal
 // account (1); the contexts allow guilds (0), bot DMs (1) and group DMs (2).
@@ -171,7 +202,7 @@ function statLines(item) {
 }
 
 // Exported for tests.
-export { formatStat, statLines };
+export { formatStat, statLines, tierColor };
 
 // Render a build as a plain Discord link with its name hyperlinked (the
 // site's page does the previewing via its OpenGraph tags).
@@ -207,7 +238,7 @@ const handlers = {
         const embed = new EmbedBuilder()
             .setTitle(item.name)
             .setURL(`${SITE_URL}/items`)
-            .setColor(ACCENT)
+            .setColor(tierColor(item))
             .addFields(
                 { name: 'Type', value: item.type || '-', inline: true },
                 { name: 'Tier', value: item.tier || '-', inline: true },
