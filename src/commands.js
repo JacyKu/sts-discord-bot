@@ -1,5 +1,16 @@
 import { EmbedBuilder, MessageFlags } from 'discord.js';
-import { SITE_URL, searchItems, getItem, getBuildCard, searchBuilds, getMyBuilds, fetchTexture } from './siteApi.js';
+import {
+    SITE_URL,
+    searchItems,
+    getItem,
+    getBuildCard,
+    searchBuilds,
+    getMyBuilds,
+    fetchTexture,
+    postNotification,
+    deleteNotification,
+    getNotifications,
+} from './siteApi.js';
 
 const ACCENT = 0x33ccff;
 
@@ -122,6 +133,67 @@ export const COMMANDS = [
         description: 'Check the bot is online',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
+    },
+];
+
+// Owner-only commands, registered as guild commands so they exist ONLY in the
+// owner's server (see register.js - they need DISCORD_GUILD_ID and are never
+// part of the global command list). Non-owners in that server still don't see
+// them (default_member_permissions hides them from non-admins), and the
+// handler double-checks the owner id regardless.
+export const OWNER_COMMANDS = [
+    {
+        name: 'notify',
+        description: 'Post site announcements on STS (owner only)',
+        integration_types: [0],
+        contexts: [0],
+        default_member_permissions: '8',
+        options: [
+            {
+                type: 1,
+                name: 'add',
+                description: 'Post a banner on the STS site',
+                options: [
+                    {
+                        type: 3,
+                        name: 'message',
+                        description: 'The announcement text',
+                        required: true,
+                        max_length: 500,
+                    },
+                    {
+                        type: 3,
+                        name: 'type',
+                        description: 'Banner style (defaults to info)',
+                        required: false,
+                        choices: [
+                            { name: 'info', value: 'info' },
+                            { name: 'warning', value: 'warning' },
+                            { name: 'error', value: 'error' },
+                        ],
+                    },
+                ],
+            },
+            {
+                type: 1,
+                name: 'list',
+                description: 'List the current site banners',
+            },
+            {
+                type: 1,
+                name: 'remove',
+                description: 'Remove a site banner by id',
+                options: [
+                    {
+                        type: 4,
+                        name: 'id',
+                        description: 'The banner id from /notify list',
+                        required: true,
+                        min_value: 1,
+                    },
+                ],
+            },
+        ],
     },
 ];
 
@@ -358,7 +430,56 @@ const handlers = {
     async ping(_args, client) {
         return { content: `Pong! Gateway latency: ${client.ws.ping}ms`, flags: MessageFlags.Ephemeral };
     },
+
+    // Owner-only (DISCORD_OWNER_ID, see .env.example). /notify posts banners
+    // on the STS site through the shared-key API; /notify list + remove
+    // manage them. Non-owners get a denial even if the command somehow shows
+    // up (default_member_permissions doesn't apply to user-install DMs).
+    async notifyAdd({ message, type }, _client, interaction) {
+        if (!isOwner(interaction)) return OWNER_DENIAL;
+        // Defer before the site call: the response can take a second.
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const safeType = ['info', 'warning', 'error'].includes(type) ? type : 'info';
+        const { notification } = await postNotification(message, interaction.user.username, safeType);
+        await interaction.followUp({ content: `Posted a site banner (id ${notification.id}).` });
+        return null; // already replied
+    },
+
+    async notifyList(_args, _client, interaction) {
+        if (!isOwner(interaction)) return OWNER_DENIAL;
+        const { notifications } = await getNotifications();
+        if (notifications.length === 0) {
+            return { content: 'No site banners right now.', flags: MessageFlags.Ephemeral };
+        }
+        const lines = notifications.map(
+            (n) => `**${n.id}.** [${n.type}] ${n.message}${n.author ? ` - ${n.author}` : ''}`
+        );
+        return {
+            content: `Current site banners (${notifications.length}):\n${lines.join('\n').slice(0, 1900)}`,
+            flags: MessageFlags.Ephemeral,
+        };
+    },
+
+    async notifyRemove({ id }, _client, interaction) {
+        if (!isOwner(interaction)) return OWNER_DENIAL;
+        const { ok } = await deleteNotification(id);
+        return {
+            content: ok ? `Removed site banner ${id}.` : `No site banner with id ${id}.`,
+            flags: MessageFlags.Ephemeral,
+        };
+    },
 };
+
+// Replies to the owner-only handlers when a non-owner invokes them.
+const OWNER_DENIAL = {
+    content: 'This command is for the bot owner only.',
+    flags: MessageFlags.Ephemeral,
+};
+
+function isOwner(interaction) {
+    const ownerId = process.env.DISCORD_OWNER_ID;
+    return Boolean(ownerId) && interaction.user.id === ownerId;
+}
 
 const subHandlers = {
     items: {
@@ -368,6 +489,11 @@ const subHandlers = {
         search: handlers.buildsSearch,
         mine: handlers.buildsMine,
         send: handlers.buildsSend,
+    },
+    notify: {
+        add: handlers.notifyAdd,
+        list: handlers.notifyList,
+        remove: handlers.notifyRemove,
     },
 };
 

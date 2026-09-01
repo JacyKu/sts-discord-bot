@@ -3,10 +3,14 @@
 // build lookups (getMyBuilds) authenticate with the shared STS_BOT_API_KEY.
 export const SITE_URL = (process.env.STS_BOT_SITE_URL || 'https://sts.deepa.cat').replace(/\/+$/, '');
 
-async function get(path, headers = {}) {
+async function request(path, { method = 'GET', headers = {}, body } = {}) {
     let res;
     try {
-        res = await fetch(SITE_URL + path, { headers: { Accept: 'application/json', ...headers } });
+        res = await fetch(SITE_URL + path, {
+            method,
+            headers: { Accept: 'application/json', ...headers },
+            body: body != null ? JSON.stringify(body) : undefined,
+        });
     } catch (err) {
         throw new Error(`Cannot reach ${SITE_URL}: ${err.cause?.code || err.message}`);
     }
@@ -21,6 +25,10 @@ async function get(path, headers = {}) {
         throw new Error(detail);
     }
     return res.json();
+}
+
+async function get(path, headers = {}) {
+    return request(path, { headers });
 }
 
 // /api/v1/items/search?q=...&limit=... -> { count, results }. An empty q
@@ -86,4 +94,28 @@ function apiKey() {
         throw new Error('The bot is not configured (STS_BOT_API_KEY missing).');
     }
     return key;
+}
+
+// GET /api/v1/notifications -> { notifications } (public, newest first).
+export function getNotifications() {
+    return get('/api/v1/notifications');
+}
+
+// POST /api/v1/notifications -> { notification } - owner-only /notify; shows
+// a banner on the site (type: info | warning | error). Deleting goes through
+// DELETE below.
+export function postNotification(message, author, type) {
+    return request('/api/v1/notifications', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + apiKey() },
+        body: { message, author, type },
+    });
+}
+
+// DELETE /api/v1/notifications/<id> -> { ok }
+export function deleteNotification(id) {
+    return request('/api/v1/notifications/' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer ' + apiKey() },
+    });
 }
