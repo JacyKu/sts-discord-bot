@@ -96,6 +96,13 @@ function apiKey() {
     return key;
 }
 
+// GET /api/v1/builds/convert?link=... -> { token, url }. The site converts an
+// old build link (any format the builder's import bar accepts) into a current
+// /builder/<token> link, using the same decoder/encoder as the builder page.
+export function convertBuild(link) {
+    return get('/api/v1/builds/convert?link=' + encodeURIComponent(link));
+}
+
 // GET /api/v1/notifications -> { notifications } (public, newest first).
 export function getNotifications() {
     return get('/api/v1/notifications');

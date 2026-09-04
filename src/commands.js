@@ -10,6 +10,7 @@ import {
     postNotification,
     deleteNotification,
     getNotifications,
+    convertBuild,
 } from './siteApi.js';
 
 const ACCENT = 0x33ccff;
@@ -119,6 +120,21 @@ export const COMMANDS = [
                         autocomplete: true,
                     },
                 ],
+            },
+        ],
+    },
+    {
+        name: 'convert',
+        description: 'Convert an old build link into a current STS builder link',
+        integration_types: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                type: 3,
+                name: 'link',
+                description: 'The old build link or token (e.g. an odetomisery /builder/... link)',
+                required: true,
+                max_length: 6000,
             },
         ],
     },
@@ -401,6 +417,18 @@ const handlers = {
         return null; // handled (replied) above - nothing for handleCommand to send
     },
 
+    async convert({ link }) {
+        // The site converts through the same decode/encode pair as the
+        // builder's import bar (it reads the old token, decodes it to the
+        // canonical legacy build string, and re-encodes it as a current
+        // token) - the reply is a new /builder/<token> link.
+        const { url } = await convertBuild(link);
+        return {
+            content: `Your converted build: ${SITE_URL}${url}`,
+            flags: MessageFlags.Ephemeral,
+        };
+    },
+
     async help() {
         return {
             embeds: [
@@ -420,6 +448,10 @@ const handlers = {
                         {
                             name: '/builds send <build>',
                             value: 'Pick one of your builds (auto-lists above the input bar) and send its link.',
+                        },
+                        {
+                            name: '/convert <link>',
+                            value: 'Convert an old build link (e.g. an odetomisery /builder/... link) into a current STS builder link.',
                         },
                         { name: '/ping', value: 'Check the bot is online.' }
                     ),
