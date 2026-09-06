@@ -1,0 +1,315 @@
+// Interactive builds database viewer: /builds browse posts an embed listing
+// public builds with select menus to filter (class, spec, region, sort) and
+// buttons to page through the results. Every interaction re-fetches the page
+// from the site and edits the message in place.
+//
+// Sessions are kept in memory, keyed by a short id embedded in every
+// component's custom id. A restart drops them - clicking a stale message
+// then gets an ephemeral "viewer expired" hint instead of a dead click.
+
+import crypto from 'node:crypto';
+import {
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    EmbedBuilder,
+    MessageFlags,
+    StringSelectMenuBuilder,
+} from 'discord.js';
+import { SITE_URL, searchBuilds } from './siteApi.js';
+
+export const BROWSE_PREFIX = 'sts-browse';
+const ACCENT = 0x33ccff;
+const PER_PAGE = 8;
+const DATABASE_URL = SITE_URL + '/database';
+
+const REGIONS = ['Valley', 'Isles', 'Ring', 'Darkest Depths', 'Celestial Zenith'];
+const SORTS = [
+    { value: 'top', label: 'Top' },
+    { value: 'new', label: 'Newest' },
+];
+const SORT_VALUES = new Set(SORTS.map((s) => s.value));
+
+// Class/spec choices come from the site's skills data (same source as the
+// builder's class and spec pickers). Cached briefly so a viewer open doesn't
+// hit the endpoint on every button press.
+const optionsCache = { at: 0, value: null };
+const OPTIONS_TTL_MS = 10 * 60 * 1000;
+
+async function filterOptions() {
+    if (optionsCache.value && Date.now() - optionsCache.at < OPTIONS_TTL_MS) return optionsCache.value;
+    let data = null;
+    try {
+        const res = await fetch(SITE_URL + '/api/v1/skills', { signal: AbortSignal.timeout(8000) });
+        data = res.ok ? await res.json() : null;
+    } catch (e) {
+        data = null;
+    }
+    const classes = Array.isArray(data?.classes)
+        ? data.classes
+              .map((c) => String(c.className || '').trim())
+              .filter(Boolean)
+              .sort((a, b) => a.localeCompare(b))
+        : [];
+    const specs = Array.isArray(data?.classes)
+        ? [
+              ...new Set(
+                  data.classes.flatMap((c) => (Array.isArray(c.specs) ? c.specs.map((s) => String(s.specName || '').trim()).filter(Boolean) : []))
+              ),
+          ].sort((a, b) => a.localeCompare(b))
+        : [];
+    const value = { classes, specs };
+    optionsCache.at = Date.now();
+    optionsCache.value = value;
+    return value;
+}
+
+const sessions = new Map(); // sid -> { state, messageId, channelId, at }
+
+function newSessionId() {
+    return crypto.randomBytes(6).toString('hex');
+}
+
+function defaultState() {
+    return { class: null, spec: null, region: null, sort: 'top', page: 1 };
+}
+
+function capitalize(value) {
+    return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+function filterLabel(state) {
+    const parts = [];
+    if (state.class) parts.push(`Class ${capitalize(state.class)}`);
+    if (state.spec) parts.push(`Spec ${state.spec}`);
+    if (state.region) parts.push(`Region ${state.region}`);
+    if (state.sort && state.sort !== 'top') parts.push(`Sort: ${SORTS.find((s) => s.value === state.sort)?.label || state.sort}`);
+    return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+// One embed line per build. Names can be long, so the Discord preview embeds
+// keep names as hyperlinks and the meta stays short.
+function buildLine(index, build) {
+    const meta = [build.class, build.spec, build.region].filter(Boolean).map(capitalize).join(' · ');
+    const extras = [
+        build.power ? `Power ${build.power}` : null,
+        build.enhancementCount ? `${build.enhancementCount} enhance` : null,
+        build.favouriteCount ? `${build.favouriteCount} fav${build.favouriteCount === 1 ? '' : 's'}` : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    const title = build.name || meta || 'Untitled build';
+    const tail = [meta || '-', extras].filter(Boolean).join(' · ');
+    return `${index}. [${title}](${SITE_URL}${build.url}) — ${tail}`;
+}
+
+async function fetchPage(state) {
+    const params = {
+        page: String(state.page),
+        limit: String(PER_PAGE),
+        sort: SORT_VALUES.has(state.sort) ? state.sort : 'top',
+    };
+    if (state.class) params.class = state.class;
+    if (state.spec) params.spec = state.spec;
+    if (state.region) params.region = state.region;
+    return searchBuilds(params);
+}
+
+function selectRow(...menus) {
+    const row = new ActionRowBuilder();
+    for (const menu of menus) row.addComponents(menu);
+    return row;
+}
+
+function filterMenus(sid, state, options) {
+    const classMenu = new StringSelectMenuBuilder()
+        .setCustomId(`${BROWSE_PREFIX}:${sid}:class`)
+        .setPlaceholder('Class: Any')
+        .setMinValues(0)
+        .setMaxValues(1)
+        .addOptions(
+            [{ label: 'Any class', value: 'any' }, ...options.classes.map((c) => ({ label: capitalize(c), value: c }))].map(
+                (o) => ({ ...o, default: state.class === o.value })
+            )
+        );
+    const specMenu = new StringSelectMenuBuilder()
+        .setCustomId(`${BROWSE_PREFIX}:${sid}:spec`)
+        .setPlaceholder('Spec: Any')
+        .setMinValues(0)
+        .setMaxValues(1)
+        .addOptions(
+            [{ label: 'Any spec', value: 'any' }, ...options.specs.map((s) => ({ label: s, value: s }))].map((o) => ({
+                ...o,
+                default: state.spec === o.value,
+            }))
+        );
+    const regionMenu = new StringSelectMenuBuilder()
+        .setCustomId(`${BROWSE_PREFIX}:${sid}:region`)
+        .setPlaceholder('Region: Any')
+        .setMinValues(0)
+        .setMaxValues(1)
+        .addOptions(
+            [{ label: 'Any region', value: 'any' }, ...REGIONS.map((r) => ({ label: r, value: r }))].map((o) => ({
+                ...o,
+                default: state.region === o.value,
+            }))
+        );
+    const sortMenu = new StringSelectMenuBuilder()
+        .setCustomId(`${BROWSE_PREFIX}:${sid}:sort`)
+        .setPlaceholder('Sort: Top')
+        .setMinValues(0)
+        .setMaxValues(1)
+        .addOptions([...SORTS.map((s) => ({ label: s.label, value: s.value }))].map((o) => ({
+            ...o,
+            default: state.sort === o.value,
+        })));
+    return [
+        selectRow(classMenu, specMenu),
+        selectRow(regionMenu, sortMenu),
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`${BROWSE_PREFIX}:${sid}:prev`)
+                .setLabel('◀ Previous')
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(state.page <= 1),
+            new ButtonBuilder()
+                .setCustomId(`${BROWSE_PREFIX}:${sid}:next`)
+                .setLabel('Next ▶')
+                .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+                .setCustomId(`${BROWSE_PREFIX}:${sid}:reset`)
+                .setLabel('Reset')
+                .setStyle(ButtonStyle.Danger),
+            new ButtonBuilder()
+                .setLabel('Open database')
+                .setStyle(ButtonStyle.Link)
+                .setURL(DATABASE_URL)
+        ),
+    ];
+}
+
+function buildEmbed(state, result) {
+    const { builds, hasMore } = result;
+    const lines = builds.map((b, i) => buildLine((state.page - 1) * PER_PAGE + i + 1, b));
+    const embed = new EmbedBuilder()
+        .setTitle('Public builds database')
+        .setColor(ACCENT)
+        .setURL(DATABASE_URL)
+        .setDescription(
+            lines.length > 0 ? lines.join('\n').slice(0, 4000) : 'No public builds match those filters.'
+        );
+    const filterLine = filterLabel(state);
+    if (filterLine) embed.addFields({ name: 'Filters', value: filterLine });
+    embed.setFooter({
+        text: `Page ${state.page}${hasMore ? '+' : ''} · ${PER_PAGE} per page · clicking a name opens the build`,
+    });
+    return embed;
+}
+
+export async function handleBrowseStart(interaction) {
+    await interaction.deferReply();
+    const sid = newSessionId();
+    const state = defaultState();
+    let options;
+    try {
+        options = await filterOptions();
+    } catch (e) {
+        options = { classes: [], specs: [] };
+    }
+    let result;
+    try {
+        result = await fetchPage(state);
+    } catch (err) {
+        await interaction.followUp({
+            content: `The site is unreachable right now (${err.message}). Try again later.`,
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+    sessions.set(sid, { state, messageId: null, channelId: interaction.channelId, at: Date.now() });
+    await interaction.followUp({
+        embeds: [buildEmbed(state, result)],
+        components: filterMenus(sid, state, options),
+    });
+    const message = await interaction.fetchReply();
+    const session = sessions.get(sid);
+    if (session) session.messageId = message.id;
+}
+
+// Component handler for the viewer's selects and buttons. Returns when the
+// interaction has been answered (update or ephemeral stale-message reply).
+export async function handleBrowseComponent(interaction) {
+    const parts = String(interaction.customId).split(':');
+    if (parts.length !== 3 || parts[0] !== BROWSE_PREFIX) return;
+    const sid = parts[1];
+    const action = parts[2];
+    const session = sessions.get(sid);
+    if (!session || (session.messageId && interaction.message && interaction.message.id !== session.messageId)) {
+        await interaction.reply({
+            content: 'This viewer is no longer active - run /builds browse again.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+    session.at = Date.now();
+    const state = { ...session.state };
+
+    // Selects carry min 0 / max 1 values; "any" means the filter is cleared.
+    const raw = interaction.values?.[0];
+    if (action === 'class' || action === 'spec' || action === 'region' || action === 'sort') {
+        const value = raw && raw !== 'any' ? raw : null;
+        if (action === 'sort') state.sort = value || 'top';
+        else state[action] = value;
+        state.page = 1;
+    } else if (action === 'prev') {
+        state.page = Math.max(1, state.page - 1);
+    } else if (action === 'next') {
+        state.page += 1;
+    } else if (action === 'reset') {
+        Object.assign(state, defaultState());
+    } else {
+        await interaction.reply({
+            content: 'That button is not part of the viewer anymore - run /builds browse again.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+
+    let result;
+    try {
+        result = await fetchPage(state);
+    } catch (err) {
+        await interaction.reply({
+            content: `The site is unreachable right now (${err.message}).`,
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+    // Clamp "next" when the fetched page came back empty (end of results).
+    if (action === 'next' && result.builds.length === 0 && state.page > 1) {
+        state.page -= 1;
+        try {
+            result = await fetchPage(state);
+        } catch (err) {
+            await interaction.reply({
+                content: `The site is unreachable right now (${err.message}).`,
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+    }
+    session.state = state;
+    const options = await filterOptions();
+    const row = filterMenus(sid, state, options);
+    row[2].components[1].setDisabled(!result.hasMore);
+    await interaction.update({ embeds: [buildEmbed(state, result)], components: row });
+}
+
+// Drop sessions that have not been touched for a while so a forgotten
+// viewer doesn't pin its state (and options) in memory forever.
+export function pruneSessions(maxAgeMs = 60 * 60 * 1000) {
+    const now = Date.now();
+    for (const [sid, session] of sessions) {
+        if (now - session.at > maxAgeMs) sessions.delete(sid);
+    }
+}

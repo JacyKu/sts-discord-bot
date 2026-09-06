@@ -4,6 +4,7 @@
 import './env.js';
 import { ActivityType, Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { handleCommand, handleAutocomplete } from './commands.js';
+import { handleBrowseComponent, pruneSessions } from './browseViewer.js';
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
@@ -17,13 +18,21 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 client.once(Events.ClientReady, (c) => {
     console.log(`Logged in as ${c.user.tag} (${c.user.id})`);
     c.user.setActivity('Everyone wants to be my enemy', { type: ActivityType.Custom });
+    // Forget inactive viewer sessions once an hour even if no interactions
+    // arrive to trigger the sweep.
+    setInterval(() => pruneSessions(), 60 * 60 * 1000);
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-    if (!interaction.isChatInputCommand() && !interaction.isAutocomplete()) return;
+    if (!interaction.isChatInputCommand() && !interaction.isAutocomplete() && !interaction.isMessageComponent()) return;
     try {
+        // Interactive viewers (/builds browse) keep their state in memory;
+        // sweep stale ones whenever anything comes in.
+        pruneSessions();
         if (interaction.isAutocomplete()) {
             await handleAutocomplete(interaction);
+        } else if (interaction.isMessageComponent()) {
+            await handleBrowseComponent(interaction);
         } else {
             await handleCommand(interaction, client);
         }

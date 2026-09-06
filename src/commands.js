@@ -1,4 +1,5 @@
 import { EmbedBuilder, MessageFlags } from 'discord.js';
+import { handleBrowseStart } from './browseViewer.js';
 import {
     SITE_URL,
     searchItems,
@@ -101,6 +102,11 @@ export const COMMANDS = [
                         required: false,
                     },
                 ],
+            },
+            {
+                type: 1,
+                name: 'browse',
+                description: 'Open the interactive build viewer (filter by class, spec, region, sort)',
             },
             {
                 type: 1,
@@ -378,8 +384,13 @@ const handlers = {
         };
     },
 
-    async buildsMine(_args, _client, interaction) {
-        // The interaction itself identifies the caller (Discord guarantees
+    async buildsBrowse(_args, _client, interaction) {
+        // The viewer replies + edits its own interactive message.
+        await handleBrowseStart(interaction);
+        return null; // handled (replied) above
+    },
+
+    async buildsMine(_args, _client, interaction) {        // The interaction itself identifies the caller (Discord guarantees
         // interaction.user.id), so no linking flow is needed: the site trusts
         // the bot via the shared STS_BOT_API_KEY, and the bot only ever asks
         // about the caller's own id.
@@ -444,6 +455,10 @@ const handlers = {
                             value: 'Pick an item (auto-lists above the input bar) and see its details. An optional masterwork level (auto-lists the levels the item actually has) shows that tier of stats; the max is shown by default.',
                         },
                         { name: '/builds search <query?>', value: 'Search the public build database.' },
+                        {
+                            name: '/builds browse',
+                            value: 'Open the interactive build viewer: page through public builds and filter them by class, spec, region and sort right in Discord.',
+                        },
                         { name: '/builds mine', value: 'List your own builds.' },
                         {
                             name: '/builds send <build>',
@@ -519,6 +534,7 @@ const subHandlers = {
     },
     builds: {
         search: handlers.buildsSearch,
+        browse: handlers.buildsBrowse,
         mine: handlers.buildsMine,
         send: handlers.buildsSend,
     },
@@ -534,8 +550,7 @@ function plainArgs(options) {
     return Object.fromEntries(options.map((o) => [o.name, o.value]));
 }
 
-export async function handleCommand(interaction, client) {
-    const { commandName, options } = interaction;
+export async function handleCommand(interaction, client) {    const { commandName, options } = interaction;
     const sub = options?.data?.[0];
     const isSub = sub && (sub.type === 1 || sub.type === 2);
     const fn = isSub ? subHandlers[commandName]?.[sub.name] : handlers[commandName];
