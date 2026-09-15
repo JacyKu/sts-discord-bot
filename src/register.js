@@ -23,7 +23,7 @@ if (!token || !clientId) {
 
 const rest = new REST({ version: '10' }).setToken(token);
 
-// Global commands (items, builds, help, ping) - visible everywhere the app
+// Global commands (items, builds, convert, help, ping) - visible everywhere the app
 // is installed. The PUT replaces the whole global list, so re-running this
 // also removes any command that moved elsewhere (e.g. /notify).
 await rest.put(Routes.applicationCommands(clientId), { body: COMMANDS });
