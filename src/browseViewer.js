@@ -40,7 +40,7 @@ async function filterOptions() {
     if (optionsCache.value && Date.now() - optionsCache.at < OPTIONS_TTL_MS) return optionsCache.value;
     let data = null;
     try {
-        const res = await fetch(SITE_URL + '/api/v1/skills', { signal: AbortSignal.timeout(8000) });
+        const res = await fetch(SITE_URL + '/api/v2/skills', { signal: AbortSignal.timeout(8000) });
         data = res.ok ? await res.json() : null;
     } catch (e) {
         data = null;
