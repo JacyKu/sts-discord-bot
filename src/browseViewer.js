@@ -1,7 +1,9 @@
 // Interactive builds database viewer: /builds browse posts an embed listing
-// public builds with select menus to filter (class, spec, region, sort) and
-// buttons to page through the results. Every interaction re-fetches the page
-// from the site and edits the message in place.
+// public builds with select menus to filter (class, spec, region, sort),
+// buttons to page through the results, and a Stop button that ends the
+// viewer (the session is dropped and the components are removed, keeping the
+// embed). Every other interaction re-fetches the page from the site and
+// edits the message in place.
 //
 // Sessions are kept in memory, keyed by a short id embedded in every
 // component's custom id. A restart drops them - clicking a stale message
@@ -121,7 +123,10 @@ function selectRow(...menus) {
     return row;
 }
 
-function filterMenus(sid, state, options) {
+// One select per action row: Discord's layout rejects a row whose children
+// exceed its width (selects are full-width, so two selects in one row fail
+// with COMPONENT_LAYOUT_WIDTH_EXCEEDED).
+export function filterMenus(sid, state, options) {
     const classMenu = new StringSelectMenuBuilder()
         .setCustomId(`${BROWSE_PREFIX}:${sid}:class`)
         .setPlaceholder('Class: Any')
@@ -164,8 +169,10 @@ function filterMenus(sid, state, options) {
             default: state.sort === o.value,
         })));
     return [
-        selectRow(classMenu, specMenu),
-        selectRow(regionMenu, sortMenu),
+        selectRow(classMenu),
+        selectRow(specMenu),
+        selectRow(regionMenu),
+        selectRow(sortMenu),
         new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`${BROWSE_PREFIX}:${sid}:prev`)
@@ -179,6 +186,10 @@ function filterMenus(sid, state, options) {
             new ButtonBuilder()
                 .setCustomId(`${BROWSE_PREFIX}:${sid}:reset`)
                 .setLabel('Reset')
+                .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+                .setCustomId(`${BROWSE_PREFIX}:${sid}:stop`)
+                .setLabel('Stop')
                 .setStyle(ButtonStyle.Danger),
             new ButtonBuilder()
                 .setLabel('Open database')
@@ -246,7 +257,7 @@ export async function handleBrowseComponent(interaction) {
     const session = sessions.get(sid);
     if (!session || (session.messageId && interaction.message && interaction.message.id !== session.messageId)) {
         await interaction.reply({
-            content: 'This viewer is no longer active - run /builds browse again.',
+            content: 'This viewer is no longer active - run `/builds browse` again.',
             flags: MessageFlags.Ephemeral,
         });
         return;
@@ -267,9 +278,15 @@ export async function handleBrowseComponent(interaction) {
         state.page += 1;
     } else if (action === 'reset') {
         Object.assign(state, defaultState());
+    } else if (action === 'stop') {
+        // End the viewer: drop the session and remove the components, but
+        // keep the embed itself as a record of what was being looked at.
+        sessions.delete(sid);
+        await interaction.update({ components: [] }).catch(() => {});
+        return;
     } else {
         await interaction.reply({
-            content: 'That button is not part of the viewer anymore - run /builds browse again.',
+            content: 'That button is not part of the viewer anymore - run `/builds browse` again.',
             flags: MessageFlags.Ephemeral,
         });
         return;
@@ -301,7 +318,7 @@ export async function handleBrowseComponent(interaction) {
     session.state = state;
     const options = await filterOptions();
     const row = filterMenus(sid, state, options);
-    row[2].components[1].setDisabled(!result.hasMore);
+    row[4].components[1].setDisabled(!result.hasMore);
     await interaction.update({ embeds: [buildEmbed(state, result)], components: row });
 }
 

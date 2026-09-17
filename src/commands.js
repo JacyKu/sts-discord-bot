@@ -310,7 +310,7 @@ const handlers = {
         const { item } = await getItem(name, level != null ? Number(level) : null);
         if (!item) {
             return {
-                content: `No item named "${name}" found. Try /items info and pick from the list.`,
+                content: `No item named "${name}" found. Try \`/items info\` and pick from the list.`,
                 flags: MessageFlags.Ephemeral,
             };
         }
@@ -409,7 +409,7 @@ const handlers = {
         });
         const more = builds.length > lines.length ? `\n...and ${builds.length - lines.length} more` : '';
         return {
-            content: `Your builds (${builds.length}):\n${lines.join('\n')}${more}\n\nSend one with **/builds send** - it lists your builds right above the input bar as you type.`,
+            content: `Your builds (${builds.length}):\n${lines.join('\n')}${more}\n\nSend one with \`/builds send\` - it lists your builds right above the input bar as you type.`,
             flags: MessageFlags.Ephemeral,
         };
     },
@@ -555,7 +555,7 @@ export async function handleCommand(interaction, client) {    const { commandNam
     const isSub = sub && (sub.type === 1 || sub.type === 2);
     const fn = isSub ? subHandlers[commandName]?.[sub.name] : handlers[commandName];
     if (!fn) {
-        await interaction.reply({ content: 'Unknown command. Try /help.', flags: MessageFlags.Ephemeral });
+            await interaction.reply({ content: 'Unknown command. Try `/help`.', flags: MessageFlags.Ephemeral });
         return;
     }
     // options.data for top-level commands (subcommands carry their own array).
