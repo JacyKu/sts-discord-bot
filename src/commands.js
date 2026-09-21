@@ -1,5 +1,6 @@
 import { EmbedBuilder, MessageFlags } from 'discord.js';
 import { handleBrowseStart } from './browseViewer.js';
+import { escapeMarkdown } from './markdown.js';
 import {
     SITE_URL,
     searchItems,
@@ -301,7 +302,9 @@ export { formatStat, statLines, tierColor };
 // Render a build as a plain Discord link with its name hyperlinked (the
 // site's page does the previewing via its OpenGraph tags).
 function buildLink(build) {
-    const name = build.name || [build.region, build.class, build.spec].filter(Boolean).join(' · ') || 'Untitled build';
+    const name = escapeMarkdown(
+        build.name || [build.region, build.class, build.spec].filter(Boolean).join(' · ') || 'Untitled build'
+    );
     return `[${name}](${SITE_URL}${build.url})`;
 }
 
@@ -370,7 +373,7 @@ const handlers = {
             const meta = [b.region, b.class, b.spec].filter(Boolean).join(' · ');
             const power = b.power ? ` · Power ${b.power}` : '';
             const favs = b.favouriteCount ? ` · ${b.favouriteCount} fav(s)` : '';
-            return `[${b.name || 'Untitled build'}](${SITE_URL}${b.url}) - ${meta || '-'}${power}${favs}`;
+            return `[${escapeMarkdown(b.name || 'Untitled build')}](${SITE_URL}${b.url}) - ${meta || '-'}${power}${favs}`;
         });
         const more = builds.length > lines.length ? `\n...and ${builds.length - lines.length} more` : '';
         return {
@@ -403,7 +406,7 @@ const handlers = {
         }
         const lines = builds.slice(0, 15).map((b, i) => {
             const meta = [b.region, b.class, b.spec].filter(Boolean).join(' · ');
-            const label = b.name || meta || 'Untitled build';
+            const label = escapeMarkdown(b.name || meta || 'Untitled build');
             const status = b.isPublic ? 'public' : 'private';
             return `${i + 1}. **${label}** - ${status}${b.power ? ` · Power ${b.power}` : ''}`;
         });

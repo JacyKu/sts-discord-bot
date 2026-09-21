@@ -18,6 +18,7 @@ import {
     MessageFlags,
     StringSelectMenuBuilder,
 } from 'discord.js';
+import { escapeMarkdown } from './markdown.js';
 import { SITE_URL, searchBuilds } from './siteApi.js';
 
 export const BROWSE_PREFIX = 'sts-browse';
@@ -100,7 +101,7 @@ function buildLine(index, build) {
     ]
         .filter(Boolean)
         .join(' · ');
-    const title = build.name || meta || 'Untitled build';
+    const title = escapeMarkdown(build.name || meta || 'Untitled build');
     const tail = [meta || '-', extras].filter(Boolean).join(' · ');
     return `${index}. [${title}](${SITE_URL}${build.url}) — ${tail}`;
 }
