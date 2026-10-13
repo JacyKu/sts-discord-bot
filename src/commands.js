@@ -19,8 +19,8 @@ import {
 const ACCENT = 0x33ccff;
 
 // Rarity / tier colors, matching the site's item tile colors
-// (app/_src/styles/Items.module.css). Unknown or unset tiers fall back to
-// the site's default tier gray.
+// (app/_src/styles/Items.module.css). Items with no known rarity fall back to
+// their location colour (items.json locationColor), then the default gray.
 const TIER_COLORS = {
     uncommon: 0xbebebe,
     base: 0xfcf774,
@@ -37,16 +37,23 @@ const TIER_DEFAULT = 0x545454;
 
 function tierColor(item) {
     const tier = item && item.tier;
-    if (!tier) return TIER_DEFAULT;
-    const key = String(tier)
-        .toLowerCase()
-        .replace(/[\s']+/g, '');
+    const key = tier
+        ? String(tier)
+              .toLowerCase()
+              .replace(/[\s']+/g, '')
+        : '';
     // Site quirk: Tier 3 rings render with the Tier 5 (green) color.
     if (key === 'tier3' && item.region === 'Ring') return TIER_COLORS.tier5;
-    return (
+    const rarity =
         TIER_COLORS[key] ||
-        (key.startsWith('tier') && Number(key.replace('tier', '')) === 5 ? TIER_COLORS.tier5 : TIER_DEFAULT)
-    );
+        (key.startsWith('tier') && Number(key.replace('tier', '')) === 5 ? TIER_COLORS.tier5 : null);
+    if (rarity) return rarity;
+    // No (or unknown) rarity: use the item's location colour when it has one.
+    const locationColor = item && item.locationColor;
+    if (typeof locationColor === 'string' && /^#[0-9a-f]{6}$/i.test(locationColor)) {
+        return parseInt(locationColor.slice(1), 16);
+    }
+    return TIER_DEFAULT;
 }
 
 // Slash command definitions, registered globally. Both integration types are
