@@ -13,6 +13,7 @@ import {
     deleteNotification,
     getNotifications,
     convertBuild,
+    saveBuild,
 } from './siteApi.js';
 
 const ACCENT = 0x33ccff;
@@ -393,7 +394,8 @@ const handlers = {
         return null; // handled (replied) above
     },
 
-    async buildsMine(_args, _client, interaction) {        // The interaction itself identifies the caller (Discord guarantees
+    async buildsMine(_args, _client, interaction) {
+        // The interaction itself identifies the caller (Discord guarantees
         // interaction.user.id), so no linking flow is needed: the site trusts
         // the bot via the shared STS_BOT_API_KEY, and the bot only ever asks
         // about the caller's own id.
@@ -435,10 +437,21 @@ const handlers = {
         // The site converts through the same decode/encode pair as the
         // builder's import bar (it reads the old token, decodes it to the
         // canonical legacy build string, and re-encodes it as a current
-        // token) - the reply is a new /builder/<token> link.
-        const { url } = await convertBuild(link);
+        // token). A raw token is then saved through the API so the reply is a
+        // short /b/<id> link; an input that was already a saved link comes
+        // back as one.
+        const { token, url } = await convertBuild(link);
+        let target = url;
+        if (token && !url.startsWith('/b/')) {
+            try {
+                const saved = await saveBuild(token);
+                if (saved && saved.url) target = saved.url;
+            } catch (err) {
+                // Saving is a convenience: fall back to the builder link.
+            }
+        }
         return {
-            content: `Your converted build: ${SITE_URL}${url}`,
+            content: `Your converted build: ${SITE_URL}${target}`,
             flags: MessageFlags.Ephemeral,
         };
     },
@@ -553,12 +566,13 @@ function plainArgs(options) {
     return Object.fromEntries(options.map((o) => [o.name, o.value]));
 }
 
-export async function handleCommand(interaction, client) {    const { commandName, options } = interaction;
+export async function handleCommand(interaction, client) {
+    const { commandName, options } = interaction;
     const sub = options?.data?.[0];
     const isSub = sub && (sub.type === 1 || sub.type === 2);
     const fn = isSub ? subHandlers[commandName]?.[sub.name] : handlers[commandName];
     if (!fn) {
-            await interaction.reply({ content: 'Unknown command. Try `/help`.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'Unknown command. Try `/help`.', flags: MessageFlags.Ephemeral });
         return;
     }
     // options.data for top-level commands (subcommands carry their own array).

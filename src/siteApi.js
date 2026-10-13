@@ -103,6 +103,16 @@ export function convertBuild(link) {
     return get('/api/v2/builds/convert?link=' + encodeURIComponent(link));
 }
 
+// POST /api/v2/builds -> { id, url, ... } - saves a token as an unowned link
+// snapshot and returns its short /b/<id> link. The bot key (when configured)
+// marks the request as the bot's, so its conversions do not consume the
+// anonymous per-IP daily quota.
+export function saveBuild(token) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (process.env.STS_BOT_API_KEY) headers.Authorization = 'Bearer ' + process.env.STS_BOT_API_KEY;
+    return request('/api/v2/builds', { method: 'POST', headers, body: { token } });
+}
+
 // GET /api/v2/notifications -> { notifications } (public, newest first).
 export function getNotifications() {
     return get('/api/v2/notifications');
