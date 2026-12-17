@@ -136,3 +136,24 @@ export function deleteNotification(id) {
         headers: { Authorization: 'Bearer ' + apiKey() },
     });
 }
+
+// Runestone card catalogue and saved-deck archive.
+
+export function fetchRunestoneCards() {
+    return get('/api/v2/runestones/cards');
+}
+
+export function searchRunestoneDecks(query = '') {
+    return get('/api/v2/runestones/decks' + (query ? '?q=' + encodeURIComponent(query) : ''));
+}
+
+export function saveRunestoneDeck(payload) {
+    return request('/api/v2/runestones/decks', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + apiKey(),
+        },
+        body: payload,
+    });
+}

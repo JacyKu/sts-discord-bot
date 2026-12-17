@@ -14,7 +14,24 @@ import {
     getNotifications,
     convertBuild,
     saveBuild,
+    fetchRunestoneCards,
+    searchRunestoneDecks,
+    saveRunestoneDeck,
 } from './siteApi.js';
+import {
+    parseImportString,
+    analyzeDeck,
+    formatDeckEntries,
+    formatManaCurve,
+    formatCost,
+    formatDescription,
+    findRunestoneCard,
+    groupImportIds,
+    entriesFromCounts,
+    indexCards,
+    chunkLines,
+    formatDeckImport,
+} from './runestones.js';
 
 const ACCENT = 0x33ccff;
 
@@ -150,6 +167,87 @@ export const COMMANDS = [
                 description: 'The old build link or token (e.g. an odetomisery /builder/... link)',
                 required: true,
                 max_length: 6000,
+            },
+        ],
+    },
+    {
+        name: 'save',
+        description: 'Save and archive a Runestone deck',
+        integration_types: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                type: 3,
+                name: 'name',
+                description: 'Name for the archived deck',
+                required: true,
+                max_length: 100,
+            },
+            {
+                type: 3,
+                name: 'boss',
+                description: 'Boss card name or ID',
+                required: true,
+                max_length: 100,
+            },
+            {
+                type: 3,
+                name: 'import_string',
+                description: 'The /runestonebag import [...] string',
+                required: true,
+                max_length: 6000,
+            },
+            {
+                type: 3,
+                name: 'notes',
+                description: 'Optional notes about the deck',
+                required: false,
+                max_length: 500,
+            },
+        ],
+    },
+    {
+        name: 'deck',
+        description: 'Show an archived Runestone deck and its import string',
+        integration_types: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                type: 3,
+                name: 'name_or_boss',
+                description: 'Deck name or Boss card to look up',
+                required: true,
+                max_length: 100,
+            },
+        ],
+    },
+    {
+        name: 'decode',
+        description: 'Decode a Runestone deck import string',
+        integration_types: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                type: 3,
+                name: 'import_string',
+                description: 'The /runestonebag import [...] string to decode',
+                required: true,
+                max_length: 6000,
+            },
+        ],
+    },
+    {
+        name: 'card',
+        description: 'Look up a Runestone card by name or ID',
+        integration_types: [0, 1],
+        contexts: [0, 1, 2],
+        options: [
+            {
+                type: 3,
+                name: 'name_or_id',
+                description: 'Card name or real card ID',
+                required: true,
+                max_length: 100,
             },
         ],
     },
@@ -491,6 +589,22 @@ const handlers = {
                             name: '/convert <link>',
                             value: 'Convert an old build link (e.g. an odetomisery /builder/... link) into a current STS builder link.',
                         },
+                        {
+                            name: '/save <name> <boss> <import_string> [notes]',
+                            value: 'Validate and archive a Runestone deck.',
+                        },
+                        {
+                            name: '/deck <name_or_boss>',
+                            value: 'Show an archived decklist, its mana curve, and its import command.',
+                        },
+                        {
+                            name: '/decode <import_string>',
+                            value: 'Decode a Runestone import string into a readable card list.',
+                        },
+                        {
+                            name: '/card <name_or_id>',
+                            value: 'Show a Runestone card\'s stats, cost, effect, and real ID.',
+                        },
                         { name: '/ping', value: 'Check the bot is online.' }
                     ),
             ],
@@ -537,6 +651,251 @@ const handlers = {
             content: ok ? `Removed site banner ${id}.` : `No site banner with id ${id}.`,
             flags: MessageFlags.Ephemeral,
         };
+    },
+
+    async save({ name, boss, import_string, notes }, _client, interaction) {
+        const deckName = String(name || '').trim();
+        if (!deckName) {
+            return { content: 'Give the deck a name.', flags: MessageFlags.Ephemeral };
+        }
+        const notesText = String(notes || '').trim();
+        const { cards } = await fetchRunestoneCards();
+        if (!cards?.length) {
+            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
+        }
+        const parsed = parseImportString(import_string || '');
+        if (!parsed.ok) {
+            return { content: parsed.error, flags: MessageFlags.Ephemeral };
+        }
+        const analysis = analyzeDeck(parsed.ids, cards, boss);
+        if (!analysis.ok) {
+            return { content: analysis.error, flags: MessageFlags.Ephemeral };
+        }
+        const saved = await saveRunestoneDeck({
+            name: deckName,
+            bossId: analysis.boss.id,
+            bossName: analysis.boss.name,
+            importString: analysis.importString,
+            cards: analysis.cards,
+            notes: notesText,
+            authorId: interaction.user.id,
+            authorName: interaction.user.globalName || interaction.user.username,
+        });
+        const deckUrl = saved?.deck?.deckUrl || null;
+        const embed = new EmbedBuilder()
+            .setTitle('Deck Saved')
+            .setDescription(`Saved **${escapeMarkdown(deckName)}** to the Runestone deck archive.`)
+            .setColor(ACCENT)
+            .addFields(
+                { name: 'Name', value: escapeMarkdown(deckName), inline: true },
+                { name: 'Boss', value: `${escapeMarkdown(analysis.boss.name)} (#${analysis.boss.id})`, inline: true },
+                { name: 'Cards', value: `${analysis.total} cards`, inline: true }
+            );
+        if (deckUrl) {
+            embed.setURL(`${SITE_URL}${deckUrl}`);
+            embed.addFields({
+                name: 'Deck Link',
+                value: `[Open deck on STS](${SITE_URL}${deckUrl})`,
+            });
+        }
+        if (notesText) {
+            embed.addFields({ name: 'Notes', value: escapeMarkdown(notesText).slice(0, 1024) });
+        }
+        embed.addFields({
+            name: 'Import String',
+            value: '```\n' + analysis.importString.slice(0, 1000) + '\n```',
+        });
+        if (saved?.deck?.id) {
+            embed.setFooter({ text: `Archive ID: ${saved.deck.id}` });
+        }
+        return { embeds: [embed] };
+    },
+
+    async deck({ name_or_boss }, _client, interaction) {
+        const query = String(name_or_boss || '').trim();
+        if (!query) {
+            return { content: 'Provide a deck name or boss to search for.', flags: MessageFlags.Ephemeral };
+        }
+        const { decks = [] } = await searchRunestoneDecks(query);
+        if (!decks.length) {
+            return {
+                content: `No archived Runestone deck found for "${escapeMarkdown(query)}".`,
+                flags: MessageFlags.Ephemeral,
+            };
+        }
+        const lower = query.toLowerCase();
+        const selected =
+            decks.find((d) => (d.name || '').toLowerCase() === lower) ||
+            decks.find((d) => (d.bossName || '').toLowerCase() === lower) ||
+            decks[0];
+        const { cards } = await fetchRunestoneCards();
+        if (!cards?.length) {
+            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
+        }
+        const map = indexCards(cards);
+        let entries = entriesFromCounts(selected.cards || {}, map);
+        if (!entries.length) {
+            const parsed = parseImportString(selected.importString || '');
+            if (parsed.ok) entries = entriesFromCounts(groupImportIds(parsed.ids), map);
+        }
+        if (!entries.length) {
+            return {
+                content: 'That archived deck has no readable cards.',
+                flags: MessageFlags.Ephemeral,
+            };
+        }
+        const total = entries.reduce((sum, entry) => sum + entry.copies, 0);
+        const importString = selected.importString || formatDeckImport(entries);
+        const curve = formatManaCurve(entries);
+        const deckUrl =
+            selected.deckUrl ||
+            (selected.deckId
+                ? `/cards/deck/${encodeURIComponent(selected.deckId)}?v=${selected.deckRevision || 1}`
+                : null);
+        const embed = new EmbedBuilder()
+            .setTitle(selected.name || 'Runestone Deck')
+            .setURL(deckUrl ? `${SITE_URL}${deckUrl}` : `${SITE_URL}/cards/deck`)
+            .setColor(ACCENT)
+            .addFields(
+                {
+                    name: 'Boss',
+                    value: `${escapeMarkdown(selected.bossName || 'Unknown')}${
+                        selected.bossId ? ` (#${selected.bossId})` : ''
+                    }`,
+                    inline: true,
+                },
+                { name: 'Author', value: escapeMarkdown(selected.authorName || 'Unknown'), inline: true },
+                { name: 'Cards', value: `${total} cards`, inline: true }
+            );
+        if (deckUrl) {
+            embed.addFields({
+                name: 'Deck Link',
+                value: `[Open deck on STS](${SITE_URL}${deckUrl})`,
+            });
+        }
+        const decklistChunks = chunkLines(formatDeckEntries(entries), 950).slice(0, 8);
+        decklistChunks.forEach((chunk, index) => {
+            embed.addFields({
+                name: index === 0 ? 'Decklist' : `Decklist (${index + 1})`,
+                value: chunk || '—',
+            });
+        });
+        embed.addFields(
+            { name: 'Mana Curve', value: '```\n' + curve.text.slice(0, 1000) + '\n```' },
+            { name: 'Import Command', value: '```\n' + importString.slice(0, 1000) + '\n```' }
+        );
+        if (selected.notes) {
+            embed.addFields({ name: 'Notes', value: escapeMarkdown(selected.notes).slice(0, 1024) });
+        }
+        return { embeds: [embed] };
+    },
+
+    async decode({ import_string }, _client, interaction) {
+        const parsed = parseImportString(import_string || '');
+        if (!parsed.ok) {
+            return { content: parsed.error, flags: MessageFlags.Ephemeral };
+        }
+        const { cards } = await fetchRunestoneCards();
+        if (!cards?.length) {
+            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
+        }
+        const map = indexCards(cards);
+        const validIds = parsed.ids.filter((id) => map.has(id));
+        const unknownIds = [...new Set(parsed.ids.filter((id) => !map.has(id)))];
+        if (!validIds.length) {
+            const suffix = unknownIds.length ? ` Unknown IDs: ${unknownIds.slice(0, 20).join(', ')}.` : '';
+            return {
+                content: 'No valid Runestone card IDs were found.' + suffix,
+                flags: MessageFlags.Ephemeral,
+            };
+        }
+        const entries = entriesFromCounts(groupImportIds(validIds), map);
+        const embed = new EmbedBuilder()
+            .setTitle('Deck Decode')
+            .setColor(ACCENT)
+            .addFields(
+                { name: 'Total Cards', value: `${validIds.length}`, inline: true },
+                { name: 'Unique Cards', value: `${entries.length}`, inline: true }
+            );
+        const listChunks = chunkLines(formatDeckEntries(entries), 950).slice(0, 10);
+        listChunks.forEach((chunk, index) => {
+            embed.addFields({
+                name: index === 0 ? 'Card List' : `Card List (${index + 1})`,
+                value: chunk || '—',
+            });
+        });
+        if (unknownIds.length) {
+            embed.addFields({
+                name: 'Unknown IDs',
+                value: unknownIds.slice(0, 200).join(', ').slice(0, 1024),
+            });
+        }
+        embed.addFields({
+            name: 'Import String',
+            value: '```\n' + formatDeckImport(entries).slice(0, 1000) + '\n```',
+        });
+        return { embeds: [embed] };
+    },
+
+    async card({ name_or_id }, _client, interaction) {
+        const query = String(name_or_id || '').trim();
+        if (!query) {
+            return { content: 'Provide a card name or ID.', flags: MessageFlags.Ephemeral };
+        }
+        const { cards } = await fetchRunestoneCards();
+        if (!cards?.length) {
+            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
+        }
+        const found = findRunestoneCard(cards, query);
+        if (!found.match) {
+            const suffix =
+                found.matches?.length > 1
+                    ? ` Multiple matches: ${found.matches
+                          .slice(0, 5)
+                          .map((c) => `${c.name} (#${c.id})`)
+                          .join(', ')}.`
+                    : '';
+            return {
+                content: `No Runestone card found for "${escapeMarkdown(query)}".${suffix}`,
+                flags: MessageFlags.Ephemeral,
+            };
+        }
+        const card = found.match;
+        const embed = new EmbedBuilder()
+            .setTitle(`${escapeMarkdown(card.name)} (#${card.id})`)
+            .setColor(ACCENT)
+            .setURL(`${SITE_URL}/cards`)
+            .addFields(
+                { name: 'Real ID', value: `#${card.id}`, inline: true },
+                { name: 'Cost', value: escapeMarkdown(formatCost(card.cost)), inline: true },
+                { name: 'Type', value: escapeMarkdown(card.tierRaw || card.type || 'Unknown'), inline: true }
+            );
+        if (card.power != null || card.health != null) {
+            embed.addFields({
+                name: 'Stats',
+                value: `Power ${card.power ?? '-'} / Health ${card.health ?? '-'}`,
+                inline: true,
+            });
+        }
+        if (card.rarity) {
+            embed.addFields({ name: 'Rarity', value: escapeMarkdown(card.rarity), inline: true });
+        }
+        if (Array.isArray(card.species) && card.species.length) {
+            embed.addFields({ name: 'Species', value: escapeMarkdown(card.species.join(' / ')), inline: true });
+        }
+        const description = formatDescription(card.description || '');
+        const effectChunks = description ? chunkLines(description.split('\n'), 950).slice(0, 12) : [];
+        if (effectChunks.length) {
+            effectChunks.forEach((chunk, index) => {
+                embed.addFields({
+                    name: index === 0 ? 'Effect' : `Effect (${index + 1})`,
+                    value: chunk || '—',
+                });
+            });
+        } else {
+            embed.addFields({ name: 'Effect', value: '—' });
+        }
+        return { embeds: [embed] };
     },
 };
 
