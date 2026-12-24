@@ -102,7 +102,11 @@ export function formatDeckImport(entries) {
     });
     const ids = [];
     for (const { card, copies } of sorted) {
-        for (let i = 0; i < copies; i += 1) ids.push(card.id);
+        // In-game commands only understand base numeric card IDs, never
+        // site-only alternative art IDs.
+        const id = Number(card.id);
+        if (!Number.isInteger(id) || id <= 0) continue;
+        for (let i = 0; i < copies; i += 1) ids.push(id);
     }
     return `/runestonebag import [${ids.join(',')}]`;
 }
