@@ -79,37 +79,37 @@ function buildExtras(build) {
         .join(' · ');
 }
 
-function buildLine(index, build) {
+function buildLine(index, build, showExtras = true) {
     const meta = buildMeta(build);
-    const extras = buildExtras(build);
+    const extras = showExtras ? buildExtras(build) : '';
     const name = escapeMarkdown(build.name || meta || 'Untitled build');
     const status = build.isPublic === false ? 'private' : null;
     const tail = [meta || '-', extras, status].filter(Boolean).join(' · ');
-    return `${index}. [${name}](${SITE_URL}${build.url}) — ${tail}`;
+    return `${index}. [${name}](${SITE_URL}${build.url}) - ${tail}`;
 }
 
-function sendBuildsRow(builds, source) {
+function sendBuildsRow(builds, source, startNumber = 0) {
     if (!builds.length) return null;
     const row = new ActionRowBuilder();
     builds.slice(0, 5).forEach((build, index) => {
         row.addComponents(
             new ButtonBuilder()
                 .setCustomId(`sts-build-send:${source}:${build.id}`)
-                .setLabel(`Send #${index + 1}`)
+                .setLabel(`Send #${startNumber + index + 1}`)
                 .setStyle(ButtonStyle.Secondary)
         );
     });
     return row;
 }
 
-function sendDecksRow(decks) {
+function sendDecksRow(decks, startNumber = 0) {
     if (!decks.length) return null;
     const row = new ActionRowBuilder();
     decks.slice(0, 5).forEach((deck, index) => {
         row.addComponents(
             new ButtonBuilder()
                 .setCustomId(`sts-deck-send:${deck.id}`)
-                .setLabel(`Send #${index + 1}`)
+                .setLabel(`Send #${startNumber + index + 1}`)
                 .setStyle(ButtonStyle.Secondary)
         );
     });
@@ -143,7 +143,7 @@ function pageRow(sid, page, hasMore, extraLabel = null) {
 // ---- Build search -------------------------------------------------------
 
 function buildSearchEmbed(query, result, page) {
-    const lines = result.builds.map((b, i) => buildLine((page - 1) * PER_PAGE + i + 1, b));
+    const lines = result.builds.map((b, i) => buildLine((page - 1) * PER_PAGE + i + 1, b, false));
     const embed = new EmbedBuilder()
         .setTitle(query ? `Public builds matching “${escapeMarkdown(query)}”` : 'Top public builds')
         .setURL(`${SITE_URL}/database`)
@@ -234,7 +234,7 @@ function deckListLine(index, deck) {
     const name = escapeMarkdown(deck.name || 'Untitled deck');
     const author = deck.anonymous ? 'Anonymous' : deck.authorName || 'Unknown';
     const count = deck.cardCount ?? Object.values(deck.state?.deck || {}).reduce((a, b) => a + (Number(b) || 0), 0);
-    return `${index}. [${name}](${SITE_URL}${deck.url || '/d/' + deck.id}) — ${count} cards · by ${escapeMarkdown(author)} · v${deck.revision || 1}`;
+    return `${index}. [${name}](${SITE_URL}${deck.url || '/d/' + deck.id}) - ${count} cards · by ${escapeMarkdown(author)}`;
 }
 
 function deckBrowseEmbed(decks, page) {
@@ -332,7 +332,7 @@ export async function deckEmbed(deck, cards) {
     decklistChunks.forEach((chunk, index) => {
         embed.addFields({
             name: index === 0 ? 'Decklist' : `Decklist (${index + 1})`,
-            value: chunk || '—',
+            value: chunk || '-',
         });
     });
     embed.addFields(
@@ -400,8 +400,23 @@ export async function saveDeckFromImport(name, importString, userId) {
     }
     embed
         .addFields({ name: 'Import Command', value: '```\n' + analysis.importString.slice(0, 1000) + '\n```' })
-        .setFooter({ text: 'Private · anyone with the link can view it' });
-    return { ok: true, embed, analysis, saved };
+        .setFooter({ text: 'Private - anyone with the link can view it' });
+    const components = [];
+    if (saved?.id && deckUrl) {
+        components.push(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setLabel('Open deck')
+                    .setStyle(ButtonStyle.Link)
+                    .setURL(`${SITE_URL}${deckUrl}`),
+                new ButtonBuilder()
+                    .setCustomId(`sts-deck-send:${saved.id}`)
+                    .setLabel('Send deck')
+                    .setStyle(ButtonStyle.Secondary)
+            )
+        );
+    }
+    return { ok: true, embed, components, analysis, saved };
 }
 
 // ---- Deck decode / save action -----------------------------------------
@@ -432,7 +447,7 @@ export async function buildDeckDecodeReply(importString) {
         );
     const listChunks = chunkLines(formatDeckEntries(entries), 950).slice(0, 10);
     listChunks.forEach((chunk, index) => {
-        embed.addFields({ name: index === 0 ? 'Card List' : `Card List (${index + 1})`, value: chunk || '—' });
+        embed.addFields({ name: index === 0 ? 'Card List' : `Card List (${index + 1})`, value: chunk || '-' });
     });
     if (unknownIds.length) {
         embed.addFields({ name: 'Unknown IDs', value: unknownIds.slice(0, 200).join(', ').slice(0, 1024) });
@@ -629,7 +644,7 @@ async function pageListing(interaction, parts) {
         session.builds = result.builds;
         session.hasMore = Boolean(result.hasMore);
         const components = [];
-        const sendRow = sendBuildsRow(result.builds, 'public');
+        const sendRow = sendBuildsRow(result.builds, 'public', (page - 1) * PER_PAGE);
         if (sendRow) components.push(sendRow);
         components.push(pageRow(sid, page, session.hasMore, { label: 'Open database', url: `${SITE_URL}/database` }));
         await interaction.update({
@@ -646,7 +661,7 @@ async function pageListing(interaction, parts) {
         session.page = page;
         const pageBuilds = session.builds.slice((page - 1) * PER_PAGE, page * PER_PAGE);
         const components = [];
-        const sendRow = sendBuildsRow(pageBuilds, 'own');
+        const sendRow = sendBuildsRow(pageBuilds, 'own', (page - 1) * PER_PAGE);
         if (sendRow) components.push(sendRow);
         if (total > PER_PAGE) {
             components.push(
@@ -667,7 +682,7 @@ async function pageListing(interaction, parts) {
         session.decks = result.decks || [];
         session.hasMore = Boolean(result.hasMore);
         const components = [];
-        const sendRow = sendDecksRow(session.decks);
+        const sendRow = sendDecksRow(session.decks, (page - 1) * PER_PAGE);
         if (sendRow) components.push(sendRow);
         components.push(
             pageRow(sid, page, session.hasMore, { label: 'Open deck database', url: `${SITE_URL}/decks` })
@@ -697,7 +712,7 @@ export async function handleCommandComponent(interaction) {
     }
 
     if (customId.startsWith('sts-deck-send:')) {
-        const deckId = parts.slice(2).join(':');
+        const deckId = parts.slice(1).join(':');
         await publicDeckReply(interaction, deckId);
         return true;
     }
@@ -775,7 +790,7 @@ export async function handleModalSubmit(interaction) {
             return true;
         }
         decodePending.delete(sid);
-        await interaction.editReply({ embeds: [result.embed] });
+        await interaction.editReply({ embeds: [result.embed], components: result.components });
     } catch (err) {
         await interaction.editReply({ content: `Could not save that deck: ${err.message}` }).catch(() => {});
     }

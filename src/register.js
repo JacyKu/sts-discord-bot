@@ -1,7 +1,7 @@
 // Registers the slash commands for the Discord application, then prints the
-// install links. Public commands are registered globally; owner-only commands
-// (/notify, see OWNER_COMMANDS) are registered as GUILD commands so they only
-// exist in the owner's server (DISCORD_GUILD_ID).
+// install links. Commands are registered globally; any owner-only commands in
+// OWNER_COMMANDS are registered (or cleared) as guild commands for
+// DISCORD_GUILD_ID.
 //
 // Before running:
 //   1. Create the application at https://discord.com/developers/applications
@@ -23,24 +23,24 @@ if (!token || !clientId) {
 
 const rest = new REST({ version: '10' }).setToken(token);
 
-// Global commands (items, builds, convert, help, ping) - visible everywhere the app
-// is installed. The PUT replaces the whole global list, so re-running this
-// also removes any command that moved elsewhere (e.g. /notify).
+// Global commands - visible everywhere the app is installed. The PUT replaces
+// the whole global list, so re-running this also removes old commands.
 await rest.put(Routes.applicationCommands(clientId), { body: COMMANDS });
 console.log(`Registered ${COMMANDS.length} global command(s) for application ${clientId}`);
 
-// Owner-only commands exist ONLY in the owner's guild, never in the global
-// list. Without DISCORD_GUILD_ID there is nowhere to register them, so they
-// are skipped (and would not exist anywhere - the global PUT above removed
-// them everywhere else).
+// Owner-only commands exist ONLY in the owner's guild. If there are none, an
+// explicit empty PUT clears any previously registered owner commands.
 const guildId = process.env.DISCORD_GUILD_ID;
-if (OWNER_COMMANDS.length > 0) {
-    if (!guildId) {
+if (!guildId) {
+    if (OWNER_COMMANDS.length > 0) {
         console.warn(`Skipping ${OWNER_COMMANDS.length} owner command(s): set DISCORD_GUILD_ID to register them.`);
-    } else {
-        await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: OWNER_COMMANDS });
-        console.log(`Registered ${OWNER_COMMANDS.length} owner command(s) for guild ${guildId}`);
     }
+} else if (OWNER_COMMANDS.length > 0) {
+    await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: OWNER_COMMANDS });
+    console.log(`Registered ${OWNER_COMMANDS.length} owner command(s) for guild ${guildId}`);
+} else {
+    await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: [] });
+    console.log(`Cleared guild command(s) for guild ${guildId}`);
 }
 
 console.log('\nInstall links:');

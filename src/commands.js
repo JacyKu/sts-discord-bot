@@ -7,10 +7,8 @@ import {
     getItem,
     searchBuilds,
     getMyBuilds,
+    getBuildCard,
     fetchTexture,
-    postNotification,
-    deleteNotification,
-    getNotifications,
     convertBuild,
     saveBuild,
     convertOwnedBuild,
@@ -84,19 +82,19 @@ export const COMMANDS = [
             {
                 type: 1,
                 name: 'info',
-                description: 'Show full details for one item',
+                description: 'View item details',
                 options: [
                     {
                         type: 3,
                         name: 'name',
-                        description: 'Pick an item (start typing to search)',
+                        description: 'Item name (start typing to search)',
                         required: true,
                         autocomplete: true,
                     },
                     {
                         type: 4,
                         name: 'level',
-                        description: 'Masterwork level to show (pick from the list above; defaults to max)',
+                        description: 'Masterwork level (defaults to max)',
                         required: false,
                         autocomplete: true,
                         min_value: 0,
@@ -108,19 +106,19 @@ export const COMMANDS = [
     },
     {
         name: 'build',
-        description: 'Share, search and convert Monumenta builds',
+        description: 'Search, share and convert builds',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
         options: [
             {
                 type: 1,
                 name: 'search',
-                description: 'Search the public build database (private results)',
+                description: 'Search public builds privately',
                 options: [
                     {
                         type: 3,
                         name: 'query',
-                        description: 'Keyword to match against build names',
+                        description: 'Build name keyword',
                         required: false,
                     },
                 ],
@@ -128,22 +126,22 @@ export const COMMANDS = [
             {
                 type: 1,
                 name: 'browse',
-                description: 'Open the interactive build viewer (filter by class, spec, region, sort)',
+                description: 'Browse public builds privately',
             },
             {
                 type: 1,
                 name: 'mine',
-                description: 'List your own builds',
+                description: 'View your own builds',
             },
             {
                 type: 1,
                 name: 'send',
-                description: 'Send a public build or one of your builds into the chat',
+                description: 'Send a public build or one of yours',
                 options: [
                     {
                         type: 3,
                         name: 'source',
-                        description: 'Public builds or your own builds',
+                        description: 'Build source',
                         required: true,
                         choices: [
                             { name: 'Public build', value: 'public' },
@@ -153,7 +151,7 @@ export const COMMANDS = [
                     {
                         type: 3,
                         name: 'build',
-                        description: 'Pick a build (start typing to search)',
+                        description: 'Build (start typing to search)',
                         required: true,
                         autocomplete: true,
                     },
@@ -162,19 +160,19 @@ export const COMMANDS = [
             {
                 type: 1,
                 name: 'convert',
-                description: 'Convert an old build link into a current STS build link',
+                description: 'Convert an old build link',
                 options: [
                     {
                         type: 3,
                         name: 'link',
-                        description: 'Old build link or token (e.g. odetomisery /builder/... or /b/...)',
+                        description: 'Old build link or token',
                         required: true,
                         max_length: 6000,
                     },
                     {
                         type: 5,
                         name: 'own',
-                        description: 'Assign the converted build to your Discord account',
+                        description: 'Save the converted build to your account',
                         required: false,
                     },
                 ],
@@ -183,26 +181,26 @@ export const COMMANDS = [
     },
     {
         name: 'deck',
-        description: 'Save, browse, send and decode Runestone decks',
+        description: 'Save, browse, send and decode decks',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
         options: [
             {
                 type: 1,
                 name: 'save',
-                description: 'Save a Runestone import string as a private STS deck',
+                description: 'Save a deck privately to STS',
                 options: [
                     {
                         type: 3,
                         name: 'name',
-                        description: 'Name for the deck',
+                        description: 'Deck name',
                         required: true,
                         max_length: 100,
                     },
                     {
                         type: 3,
                         name: 'import_string',
-                        description: 'The /runestonebag import [...] string',
+                        description: 'Runestone import string',
                         required: true,
                         max_length: 6000,
                     },
@@ -211,17 +209,17 @@ export const COMMANDS = [
             {
                 type: 1,
                 name: 'browse',
-                description: 'Browse the public Runestone deck database',
+                description: 'Browse public decks privately',
             },
             {
                 type: 1,
                 name: 'send',
-                description: 'Send a public deck or one of your private decks',
+                description: 'Send a public or private deck',
                 options: [
                     {
                         type: 3,
                         name: 'name',
-                        description: 'Pick a deck (start typing to search)',
+                        description: 'Deck (start typing to search)',
                         required: true,
                         autocomplete: true,
                     },
@@ -230,12 +228,12 @@ export const COMMANDS = [
             {
                 type: 1,
                 name: 'decode',
-                description: 'Decode a Runestone deck import string',
+                description: 'Decode a Runestone import string',
                 options: [
                     {
                         type: 3,
                         name: 'import_string',
-                        description: 'The /runestonebag import [...] string to decode',
+                        description: 'Runestone import string',
                         required: true,
                         max_length: 6000,
                     },
@@ -245,14 +243,14 @@ export const COMMANDS = [
     },
     {
         name: 'card',
-        description: 'Look up a Runestone card by name or ID',
+        description: 'Render a Runestone card',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
         options: [
             {
                 type: 3,
                 name: 'name_or_id',
-                description: 'Pick a card (start typing to search)',
+                description: 'Card name or ID (start typing to search)',
                 required: true,
                 autocomplete: true,
                 max_length: 100,
@@ -261,78 +259,21 @@ export const COMMANDS = [
     },
     {
         name: 'help',
-        description: 'What can this bot do?',
+        description: 'Show bot commands',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
     },
     {
         name: 'ping',
-        description: 'Check the bot is online',
+        description: 'Check if the bot is online',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
     },
 ];
 
-// Owner-only commands, registered as guild commands so they exist ONLY in the
-// owner's server (see register.js - they need DISCORD_GUILD_ID and are never
-// part of the global command list). Non-owners in that server still don't see
-// them (default_member_permissions hides them from non-admins), and the
-// handler double-checks the owner id regardless.
-export const OWNER_COMMANDS = [
-    {
-        name: 'notify',
-        description: 'Post site announcements on STS (owner only)',
-        integration_types: [0],
-        contexts: [0],
-        default_member_permissions: '8',
-        options: [
-            {
-                type: 1,
-                name: 'add',
-                description: 'Post a banner on the STS site',
-                options: [
-                    {
-                        type: 3,
-                        name: 'message',
-                        description: 'The announcement text',
-                        required: true,
-                        max_length: 500,
-                    },
-                    {
-                        type: 3,
-                        name: 'type',
-                        description: 'Banner style (defaults to info)',
-                        required: false,
-                        choices: [
-                            { name: 'info', value: 'info' },
-                            { name: 'warning', value: 'warning' },
-                            { name: 'error', value: 'error' },
-                        ],
-                    },
-                ],
-            },
-            {
-                type: 1,
-                name: 'list',
-                description: 'List the current site banners',
-            },
-            {
-                type: 1,
-                name: 'remove',
-                description: 'Remove a site banner by id',
-                options: [
-                    {
-                        type: 4,
-                        name: 'id',
-                        description: 'The banner id from /notify list',
-                        required: true,
-                        min_value: 1,
-                    },
-                ],
-            },
-        ],
-    },
-];
+// Owner-only guild commands. Kept as an empty list so register.js can clear
+// any previously registered owner commands.
+export const OWNER_COMMANDS = [];
 
 // Stat rendering mirrors the site (StatFormatter): the display format is
 // inferred from the stat key's naming convention and its value.
@@ -581,38 +522,35 @@ const handlers = {
                     .setColor(ACCENT)
                     .addFields(
                         {
-                            name: '/items info <name> [level]',
-                            value: 'Pick an item (auto-lists above the input bar) and see its details. An optional masterwork level (auto-lists the levels the item actually has) shows that tier of stats; the max is shown by default.',
+                            name: '`/items info <name> [level]`',
+                            value: 'View an item\'s stats, tier, location and texture.',
                         },
-                        { name: '/build search <query?>', value: 'Search the public build database privately; page through results and send a build publicly with its button.' },
+                        { name: '`/build search [query]`', value: 'Search public builds privately.' },
+                        { name: '`/build browse`', value: 'Browse and filter public builds privately.' },
+                        { name: '`/build mine`', value: 'View your own builds.' },
                         {
-                            name: '/build browse',
-                            value: 'Open the private interactive build viewer: page through and filter public builds by class, spec, region and sort.',
-                        },
-                        { name: '/build mine', value: 'Privately list your own builds with links and send buttons.' },
-                        {
-                            name: '/build send <public|own> <build>',
-                            value: 'Pick a public build or one of your own builds via autocomplete and send it publicly.',
+                            name: '`/build send <public|own> <build>`',
+                            value: 'Send a public build or one of yours.',
                         },
                         {
-                            name: '/build convert <link> [own]',
-                            value: 'Convert an old build link into a current STS link; set own to save it to your Discord account.',
+                            name: '`/build convert <link> [own]`',
+                            value: 'Convert an old build link; set `own` to save it to your account.',
                         },
                         {
-                            name: '/deck save <name> <import_string>',
-                            value: 'Save a Runestone import string as a private STS deck. The Boss is detected automatically.',
+                            name: '`/deck save <name> <import>`',
+                            value: 'Save a Runestone deck privately. The Boss is detected automatically.',
                         },
-                        { name: '/deck browse', value: 'Privately browse public Runestone decks with send buttons.' },
-                        { name: '/deck send <name>', value: 'Send a public deck or one of your private decks via autocomplete.' },
+                        { name: '`/deck browse`', value: 'Browse public decks privately.' },
+                        { name: '`/deck send <name>`', value: 'Send a public deck or one of your private decks.' },
                         {
-                            name: '/deck decode <import_string>',
-                            value: 'Decode a Runestone import string into a card list with a button to save it to STS.',
+                            name: '`/deck decode <import>`',
+                            value: 'Decode a deck import and optionally save it to STS.',
                         },
                         {
-                            name: '/card <name_or_id>',
-                            value: 'Render a Runestone card image exactly like the site, with buttons for alternative art.',
+                            name: '`/card <name_or_id>`',
+                            value: 'Render a Runestone card with alternate art.',
                         },
-                        { name: '/ping', value: 'Check the bot is online.' }
+                        { name: '`/ping`', value: 'Check if the bot is online.' }
                     ),
             ],
         };
@@ -622,44 +560,6 @@ const handlers = {
         return { content: `Pong! Gateway latency: ${client.ws.ping}ms`, flags: MessageFlags.Ephemeral };
     },
 
-    // Owner-only (DISCORD_OWNER_ID, see .env.example). /notify posts banners
-    // on the STS site through the shared-key API; /notify list + remove
-    // manage them. Non-owners get a denial even if the command somehow shows
-    // up (default_member_permissions doesn't apply to user-install DMs).
-    async notifyAdd({ message, type }, _client, interaction) {
-        if (!isOwner(interaction)) return OWNER_DENIAL;
-        // Defer before the site call: the response can take a second.
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const safeType = ['info', 'warning', 'error'].includes(type) ? type : 'info';
-        const { notification } = await postNotification(message, interaction.user.username, safeType);
-        await interaction.followUp({ content: `Posted a site banner (id ${notification.id}).` });
-        return null; // already replied
-    },
-
-    async notifyList(_args, _client, interaction) {
-        if (!isOwner(interaction)) return OWNER_DENIAL;
-        const { notifications } = await getNotifications();
-        if (notifications.length === 0) {
-            return { content: 'No site banners right now.', flags: MessageFlags.Ephemeral };
-        }
-        const lines = notifications.map(
-            (n) => `**${n.id}.** [${n.type}] ${n.message}${n.author ? ` - ${n.author}` : ''}`
-        );
-        return {
-            content: `Current site banners (${notifications.length}):\n${lines.join('\n').slice(0, 1900)}`,
-            flags: MessageFlags.Ephemeral,
-        };
-    },
-
-    async notifyRemove({ id }, _client, interaction) {
-        if (!isOwner(interaction)) return OWNER_DENIAL;
-        const { ok } = await deleteNotification(id);
-        return {
-            content: ok ? `Removed site banner ${id}.` : `No site banner with id ${id}.`,
-            flags: MessageFlags.Ephemeral,
-        };
-    },
-
     async deckSave({ name, import_string }, _client, interaction) {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const result = await saveDeckFromImport(name, import_string, interaction.user.id);
@@ -667,7 +567,7 @@ const handlers = {
             await interaction.editReply({ content: result.error });
             return null;
         }
-        await interaction.editReply({ embeds: [result.embed] });
+        await interaction.editReply({ embeds: [result.embed], components: result.components });
         return null;
     },
 
@@ -689,17 +589,6 @@ const handlers = {
         return startCard(interaction, name_or_id);
     },};
 
-// Replies to the owner-only handlers when a non-owner invokes them.
-const OWNER_DENIAL = {
-    content: 'This command is for the bot owner only.',
-    flags: MessageFlags.Ephemeral,
-};
-
-function isOwner(interaction) {
-    const ownerId = process.env.DISCORD_OWNER_ID;
-    return Boolean(ownerId) && interaction.user.id === ownerId;
-}
-
 const subHandlers = {
     items: {
         info: handlers.itemsInfo,
@@ -716,11 +605,6 @@ const subHandlers = {
         browse: handlers.deckBrowse,
         send: handlers.deckSend,
         decode: handlers.deckDecode,
-    },
-    notify: {
-        add: handlers.notifyAdd,
-        list: handlers.notifyList,
-        remove: handlers.notifyRemove,
     },
 };
 
@@ -824,7 +708,7 @@ export async function handleAutocomplete(interaction) {
                 ]);
                 choices = (builds || []).slice(0, 25).map((b) => {
                     const meta = [b.class, b.spec, b.region].filter(Boolean).join(' · ');
-                    const label = [b.name || meta || `Build ${b.id}`, (b.power ? 'Power ' + b.power : null)].filter(Boolean).join(' · ');
+                    const label = b.name || meta || `Build ${b.id}`;
                     return { name: label.slice(0, 100), value: b.id };
                 });
             }

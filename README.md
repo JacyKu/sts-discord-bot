@@ -20,8 +20,6 @@ A Discord app for [sts.deepa.cat](https://sts.deepa.cat). It looks up Monumenta 
 | `/help` | List these commands in Discord. |
 | `/ping` | Check that the bot is online. |
 
-The bot owner also has `/notify add <message> [type]`, `/notify list`, and `/notify remove <id>` to manage the announcement banners on the site. These only exist in the owner's server.
-
 ## Setup
 
 1. Create an application at the [Discord Developer Portal](https://discord.com/developers/applications), then open its Bot tab and copy the token.

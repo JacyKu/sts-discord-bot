@@ -94,16 +94,9 @@ function filterLabel(state) {
 // keep names as hyperlinks and the meta stays short.
 function buildLine(index, build) {
     const meta = [build.class, build.spec, build.region].filter(Boolean).map(capitalize).join(' · ');
-    const extras = [
-        build.power ? `Power ${build.power}` : null,
-        build.enhancementCount ? `${build.enhancementCount} enhance` : null,
-        build.favouriteCount ? `${build.favouriteCount} fav${build.favouriteCount === 1 ? '' : 's'}` : null,
-    ]
-        .filter(Boolean)
-        .join(' · ');
     const title = escapeMarkdown(build.name || meta || 'Untitled build');
-    const tail = [meta || '-', extras].filter(Boolean).join(' · ');
-    return `${index}. [${title}](${SITE_URL}${build.url}) — ${tail}`;
+    const tail = meta || '-';
+    return `${index}. [${title}](${SITE_URL}${build.url}) - ${tail}`;
 }
 
 async function fetchPage(state) {
@@ -127,7 +120,7 @@ function selectRow(...menus) {
 // One select per action row: Discord's layout rejects a row whose children
 // exceed its width (selects are full-width, so two selects in one row fail
 // with COMPONENT_LAYOUT_WIDTH_EXCEEDED).
-export function filterMenus(sid, state, options) {
+export function filterMenus(sid, state, options, builds = [], hasMore = false) {
     const classMenu = new StringSelectMenuBuilder()
         .setCustomId(`${BROWSE_PREFIX}:${sid}:class`)
         .setPlaceholder('Class: Any')
@@ -160,20 +153,22 @@ export function filterMenus(sid, state, options) {
                 default: state.region === o.value,
             }))
         );
-    const sortMenu = new StringSelectMenuBuilder()
-        .setCustomId(`${BROWSE_PREFIX}:${sid}:sort`)
-        .setPlaceholder('Sort: Top')
-        .setMinValues(0)
-        .setMaxValues(1)
-        .addOptions([...SORTS.map((s) => ({ label: s.label, value: s.value }))].map((o) => ({
-            ...o,
-            default: state.sort === o.value,
-        })));
-    return [
-        selectRow(classMenu),
-        selectRow(specMenu),
-        selectRow(regionMenu),
-        selectRow(sortMenu),
+    const rows = [selectRow(classMenu), selectRow(specMenu), selectRow(regionMenu)];
+    if (builds.length > 0) {
+        const sendRow = new ActionRowBuilder();
+        const startIndex = (Math.max(1, Number(state.page) || 1) - 1) * PER_PAGE;
+        builds.slice(0, 5).forEach((build, index) => {
+            sendRow.addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`sts-build-send:public:${build.id}`)
+                    .setLabel(`Send #${startIndex + index + 1}`)
+                    .setStyle(ButtonStyle.Secondary)
+            );
+        });
+        rows.push(sendRow);
+    }
+    const sortLabel = SORTS.find((s) => s.value === state.sort)?.label || 'Top';
+    rows.push(
         new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`${BROWSE_PREFIX}:${sid}:prev`)
@@ -183,6 +178,11 @@ export function filterMenus(sid, state, options) {
             new ButtonBuilder()
                 .setCustomId(`${BROWSE_PREFIX}:${sid}:next`)
                 .setLabel('Next ▶')
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(!hasMore),
+            new ButtonBuilder()
+                .setCustomId(`${BROWSE_PREFIX}:${sid}:sorttoggle`)
+                .setLabel(`Sort: ${sortLabel}`)
                 .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder()
                 .setCustomId(`${BROWSE_PREFIX}:${sid}:reset`)
@@ -191,13 +191,10 @@ export function filterMenus(sid, state, options) {
             new ButtonBuilder()
                 .setCustomId(`${BROWSE_PREFIX}:${sid}:stop`)
                 .setLabel('Stop')
-                .setStyle(ButtonStyle.Danger),
-            new ButtonBuilder()
-                .setLabel('Open database')
-                .setStyle(ButtonStyle.Link)
-                .setURL(DATABASE_URL)
-        ),
-    ];
+                .setStyle(ButtonStyle.Danger)
+        )
+    );
+    return rows;
 }
 
 function buildEmbed(state, result) {
@@ -213,7 +210,7 @@ function buildEmbed(state, result) {
     const filterLine = filterLabel(state);
     if (filterLine) embed.addFields({ name: 'Filters', value: filterLine });
     embed.setFooter({
-        text: `Page ${state.page}${hasMore ? '+' : ''} · ${PER_PAGE} per page · use /build send to post one publicly`,
+        text: `Page ${state.page}${hasMore ? '+' : ''} · ${PER_PAGE} per page · use \`/build send\` to post one publicly`,
     });
     return embed;
 }
@@ -240,7 +237,7 @@ export async function handleBrowseStart(interaction) {
     sessions.set(sid, { state, messageId: null, channelId: interaction.channelId, userId: interaction.user.id, at: Date.now() });
     await interaction.editReply({
         embeds: [buildEmbed(state, result)],
-        components: filterMenus(sid, state, options),
+        components: filterMenus(sid, state, options, result.builds, Boolean(result.hasMore)),
     });
     const message = await interaction.fetchReply();
     const session = sessions.get(sid);
@@ -275,6 +272,9 @@ export async function handleBrowseComponent(interaction) {
         const value = raw && raw !== 'any' ? raw : null;
         if (action === 'sort') state.sort = value || 'top';
         else state[action] = value;
+        state.page = 1;
+    } else if (action === 'sorttoggle') {
+        state.sort = state.sort === 'top' ? 'new' : 'top';
         state.page = 1;
     } else if (action === 'prev') {
         state.page = Math.max(1, state.page - 1);
@@ -321,9 +321,8 @@ export async function handleBrowseComponent(interaction) {
     }
     session.state = state;
     const options = await filterOptions();
-    const row = filterMenus(sid, state, options);
-    row[4].components[1].setDisabled(!result.hasMore);
-    await interaction.update({ embeds: [buildEmbed(state, result)], components: row });
+    const rows = filterMenus(sid, state, options, result.builds, Boolean(result.hasMore));
+    await interaction.update({ embeds: [buildEmbed(state, result)], components: rows });
 }
 
 // Drop sessions that have not been touched for a while so a forgotten
