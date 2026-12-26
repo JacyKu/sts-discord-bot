@@ -1,4 +1,4 @@
-// Interactive builds database viewer: /builds browse posts an embed listing
+// Interactive builds database viewer: /build browse posts a private embed listing
 // public builds with select menus to filter (class, spec, region, sort),
 // buttons to page through the results, and a Stop button that ends the
 // viewer (the session is dropped and the components are removed, keeping the
@@ -23,7 +23,7 @@ import { SITE_URL, searchBuilds } from './siteApi.js';
 
 export const BROWSE_PREFIX = 'sts-browse';
 const ACCENT = 0x33ccff;
-const PER_PAGE = 8;
+const PER_PAGE = 5;
 const DATABASE_URL = SITE_URL + '/database';
 
 const REGIONS = ['Valley', 'Isles', 'Ring', 'Darkest Depths', 'Celestial Zenith'];
@@ -213,13 +213,13 @@ function buildEmbed(state, result) {
     const filterLine = filterLabel(state);
     if (filterLine) embed.addFields({ name: 'Filters', value: filterLine });
     embed.setFooter({
-        text: `Page ${state.page}${hasMore ? '+' : ''} · ${PER_PAGE} per page · clicking a name opens the build`,
+        text: `Page ${state.page}${hasMore ? '+' : ''} · ${PER_PAGE} per page · use /build send to post one publicly`,
     });
     return embed;
 }
 
 export async function handleBrowseStart(interaction) {
-    await interaction.deferReply();
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const sid = newSessionId();
     const state = defaultState();
     let options;
@@ -232,14 +232,13 @@ export async function handleBrowseStart(interaction) {
     try {
         result = await fetchPage(state);
     } catch (err) {
-        await interaction.followUp({
+        await interaction.editReply({
             content: `The site is unreachable right now (${err.message}). Try again later.`,
-            flags: MessageFlags.Ephemeral,
         });
         return;
     }
-    sessions.set(sid, { state, messageId: null, channelId: interaction.channelId, at: Date.now() });
-    await interaction.followUp({
+    sessions.set(sid, { state, messageId: null, channelId: interaction.channelId, userId: interaction.user.id, at: Date.now() });
+    await interaction.editReply({
         embeds: [buildEmbed(state, result)],
         components: filterMenus(sid, state, options),
     });
@@ -256,9 +255,13 @@ export async function handleBrowseComponent(interaction) {
     const sid = parts[1];
     const action = parts[2];
     const session = sessions.get(sid);
-    if (!session || (session.messageId && interaction.message && interaction.message.id !== session.messageId)) {
+    if (
+        !session ||
+        (session.messageId && interaction.message && interaction.message.id !== session.messageId) ||
+        (session.userId && interaction.user.id !== session.userId)
+    ) {
         await interaction.reply({
-            content: 'This viewer is no longer active - run `/builds browse` again.',
+            content: 'This viewer is no longer active - run `/build browse` again.',
             flags: MessageFlags.Ephemeral,
         });
         return;
@@ -287,7 +290,7 @@ export async function handleBrowseComponent(interaction) {
         return;
     } else {
         await interaction.reply({
-            content: 'That button is not part of the viewer anymore - run `/builds browse` again.',
+            content: 'That button is not part of the viewer anymore - run `/build browse` again.',
             flags: MessageFlags.Ephemeral,
         });
         return;

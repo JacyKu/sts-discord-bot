@@ -113,6 +113,19 @@ export function saveBuild(token) {
     return request('/api/v2/builds', { method: 'POST', headers, body: { token } });
 }
 
+// POST /api/v2/builds/convert with bot auth -> creates a converted build owned
+// by the invoking Discord user (even before they have a site account).
+export function convertOwnedBuild(link, discordId) {
+    return request('/api/v2/builds/convert', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + apiKey(),
+        },
+        body: { link, discord_id: discordId },
+    });
+}
+
 // GET /api/v2/notifications -> { notifications } (public, newest first).
 export function getNotifications() {
     return get('/api/v2/notifications');
@@ -137,18 +150,61 @@ export function deleteNotification(id) {
     });
 }
 
-// Runestone card catalogue and saved-deck archive.
+// Runestone card catalogue.
 
 export function fetchRunestoneCards() {
     return get('/api/v2/runestones/cards');
 }
 
-export function searchRunestoneDecks(query = '') {
-    return get('/api/v2/runestones/decks' + (query ? '?q=' + encodeURIComponent(query) : ''));
+// GET /api/v2/runestones/cards/<id>/image?art=<altId> -> PNG bytes rendered
+// by the site to match the Runestone cards page.
+export async function fetchRunestoneCardImage(cardId, altId = null, mode = null) {
+    const qs = mode === 'ingame' ? '?mode=ingame' : altId ? '?art=' + encodeURIComponent(altId) : '';
+    let res;
+    try {
+        res = await fetch(
+            SITE_URL + '/api/v2/runestones/cards/' + encodeURIComponent(String(cardId)) + '/image' + qs,
+            { headers: { Accept: 'image/png' }, signal: AbortSignal.timeout(20000) }
+        );
+    } catch (err) {
+        throw new Error(`Cannot reach ${SITE_URL}: ${err.cause?.code || err.message}`);
+    }
+    if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+            const body = await res.json();
+            if (body && body.error) detail = body.error;
+        } catch (e) {
+            // non-JSON error body
+        }
+        throw new Error(detail);
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return { buffer, contentType: res.headers.get('content-type') || 'image/png' };
 }
 
-export function saveRunestoneDeck(payload) {
-    return request('/api/v2/runestones/decks', {
+// Live deck database (replaces the Runestone archive).
+
+export function listPublicDecks(params = {}) {
+    const qs = new URLSearchParams({ page: '1', limit: '10', sort: 'updated', ...params });
+    return get('/api/v2/decks/public?' + qs);
+}
+
+// Bot-authenticated list of a Discord user's own decks (public and private).
+export function getUserDecks(discordId) {
+    return get('/api/v2/decks/by-user?discord_id=' + encodeURIComponent(discordId), {
+        Authorization: 'Bearer ' + apiKey(),
+    });
+}
+
+export function getDeck(id) {
+    return get('/api/v2/decks/' + encodeURIComponent(id));
+}
+
+// POST /api/v2/decks with bot auth + Discord user id: creates a private live
+// deck owned by that Discord user.
+export function saveOwnedDeck(payload) {
+    return request('/api/v2/decks', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',

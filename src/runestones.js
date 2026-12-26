@@ -138,25 +138,36 @@ export function analyzeDeck(ids, cards, bossInput) {
     }
 
     const bossQuery = String(bossInput || '').trim().toLowerCase();
-    const bossCards = cards.filter((card) => card.tier === 'Boss');
+    const deckBosses = entries.filter(({ card }) => card.tier === 'Boss');
+    if (deckBosses.length === 0) {
+        return { ok: false, error: 'Deck has no Boss card. A deck must contain exactly one Boss card.' };
+    }
     let boss = null;
-    if (/^\d+$/.test(bossQuery)) {
-        boss = cardMap.get(Number(bossQuery)) || null;
-    } else if (bossQuery) {
-        boss =
-            bossCards.find((card) => card.name.toLowerCase() === bossQuery) ||
-            bossCards.find((card) => card.name.toLowerCase().startsWith(bossQuery)) ||
-            bossCards.find((card) => card.name.toLowerCase().includes(bossQuery)) ||
-            null;
+    if (bossQuery) {
+        const bossCards = cards.filter((card) => card.tier === 'Boss');
+        if (/^\d+$/.test(bossQuery)) {
+            boss = cardMap.get(Number(bossQuery)) || null;
+        } else {
+            boss =
+                bossCards.find((card) => card.name.toLowerCase() === bossQuery) ||
+                bossCards.find((card) => card.name.toLowerCase().startsWith(bossQuery)) ||
+                bossCards.find((card) => card.name.toLowerCase().includes(bossQuery)) ||
+                null;
+        }
+        if (!boss) return { ok: false, error: `No Boss card found matching "${bossInput}".` };
+        if (boss.tier !== 'Boss') return { ok: false, error: `${boss.name} (#${boss.id}) is not a Boss card.` };
+        if (!counts[boss.id]) {
+            return { ok: false, error: `The Boss card ${boss.name} (#${boss.id}) is not in this deck.` };
+        }
+    } else {
+        boss = deckBosses[0].card;
     }
-    if (!boss) return { ok: false, error: `No Boss card found matching "${bossInput}".` };
-    if (boss.tier !== 'Boss') return { ok: false, error: `${boss.name} (#${boss.id}) is not a Boss card.` };
-    if (!counts[boss.id]) {
-        return { ok: false, error: `The Boss card ${boss.name} (#${boss.id}) is not in this deck.` };
-    }
-    const otherBosses = entries.filter(({ card }) => card.tier === 'Boss' && card.id !== boss.id);
-    if (otherBosses.length > 0 || counts[boss.id] !== 1) {
-        return { ok: false, error: `A deck must contain exactly one Boss card (${boss.name}).` };
+    const bossCopies = counts[boss.id] || 0;
+    if (deckBosses.length !== 1 || bossCopies !== 1) {
+        return {
+            ok: false,
+            error: 'Deck must contain exactly one Boss card (and exactly one copy of it).',
+        };
     }
 
     const cardsMap = {};

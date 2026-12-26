@@ -1,11 +1,10 @@
-import { EmbedBuilder, MessageFlags } from 'discord.js';
+﻿import { EmbedBuilder, MessageFlags } from 'discord.js';
 import { handleBrowseStart } from './browseViewer.js';
 import { escapeMarkdown } from './markdown.js';
 import {
     SITE_URL,
     searchItems,
     getItem,
-    getBuildCard,
     searchBuilds,
     getMyBuilds,
     fetchTexture,
@@ -14,24 +13,21 @@ import {
     getNotifications,
     convertBuild,
     saveBuild,
+    convertOwnedBuild,
     fetchRunestoneCards,
-    searchRunestoneDecks,
-    saveRunestoneDeck,
 } from './siteApi.js';
 import {
-    parseImportString,
-    analyzeDeck,
-    formatDeckEntries,
-    formatManaCurve,
-    formatCost,
-    formatDescription,
-    findRunestoneCard,
-    groupImportIds,
-    entriesFromCounts,
-    indexCards,
-    chunkLines,
-    formatDeckImport,
-} from './runestones.js';
+    startBuildSearch,
+    startBuildMine,
+    startDeckBrowse,
+    sendDeckCommand,
+    saveDeckFromImport,
+    buildDeckDecodeReply,
+    startCard,
+    autocompletePublicDecks,
+    autocompleteOwnDecks,
+    resolveDeckQueryForAutocomplete,
+} from './views.js';
 
 const ACCENT = 0x33ccff;
 
@@ -111,15 +107,15 @@ export const COMMANDS = [
         ],
     },
     {
-        name: 'builds',
-        description: 'Share and search public builds',
+        name: 'build',
+        description: 'Share, search and convert Monumenta builds',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
         options: [
             {
                 type: 1,
                 name: 'search',
-                description: 'Search the public build database',
+                description: 'Search the public build database (private results)',
                 options: [
                     {
                         type: 3,
@@ -142,97 +138,108 @@ export const COMMANDS = [
             {
                 type: 1,
                 name: 'send',
-                description: 'Send one of your builds into the chat as a link',
+                description: 'Send a public build or one of your builds into the chat',
                 options: [
                     {
                         type: 3,
+                        name: 'source',
+                        description: 'Public builds or your own builds',
+                        required: true,
+                        choices: [
+                            { name: 'Public build', value: 'public' },
+                            { name: 'My own build', value: 'own' },
+                        ],
+                    },
+                    {
+                        type: 3,
                         name: 'build',
-                        description: 'Pick one of your builds (start typing to search)',
+                        description: 'Pick a build (start typing to search)',
                         required: true,
                         autocomplete: true,
+                    },
+                ],
+            },
+            {
+                type: 1,
+                name: 'convert',
+                description: 'Convert an old build link into a current STS build link',
+                options: [
+                    {
+                        type: 3,
+                        name: 'link',
+                        description: 'Old build link or token (e.g. odetomisery /builder/... or /b/...)',
+                        required: true,
+                        max_length: 6000,
+                    },
+                    {
+                        type: 5,
+                        name: 'own',
+                        description: 'Assign the converted build to your Discord account',
+                        required: false,
                     },
                 ],
             },
         ],
     },
     {
-        name: 'convert',
-        description: 'Convert an old build link into a current STS builder link',
-        integration_types: [0, 1],
-        contexts: [0, 1, 2],
-        options: [
-            {
-                type: 3,
-                name: 'link',
-                description: 'The old build link or token (e.g. an odetomisery /builder/... link)',
-                required: true,
-                max_length: 6000,
-            },
-        ],
-    },
-    {
-        name: 'save',
-        description: 'Save and archive a Runestone deck',
-        integration_types: [0, 1],
-        contexts: [0, 1, 2],
-        options: [
-            {
-                type: 3,
-                name: 'name',
-                description: 'Name for the archived deck',
-                required: true,
-                max_length: 100,
-            },
-            {
-                type: 3,
-                name: 'boss',
-                description: 'Boss card name or ID',
-                required: true,
-                max_length: 100,
-            },
-            {
-                type: 3,
-                name: 'import_string',
-                description: 'The /runestonebag import [...] string',
-                required: true,
-                max_length: 6000,
-            },
-            {
-                type: 3,
-                name: 'notes',
-                description: 'Optional notes about the deck',
-                required: false,
-                max_length: 500,
-            },
-        ],
-    },
-    {
         name: 'deck',
-        description: 'Show an archived Runestone deck and its import string',
+        description: 'Save, browse, send and decode Runestone decks',
         integration_types: [0, 1],
         contexts: [0, 1, 2],
         options: [
             {
-                type: 3,
-                name: 'name_or_boss',
-                description: 'Deck name or Boss card to look up',
-                required: true,
-                max_length: 100,
+                type: 1,
+                name: 'save',
+                description: 'Save a Runestone import string as a private STS deck',
+                options: [
+                    {
+                        type: 3,
+                        name: 'name',
+                        description: 'Name for the deck',
+                        required: true,
+                        max_length: 100,
+                    },
+                    {
+                        type: 3,
+                        name: 'import_string',
+                        description: 'The /runestonebag import [...] string',
+                        required: true,
+                        max_length: 6000,
+                    },
+                ],
             },
-        ],
-    },
-    {
-        name: 'decode',
-        description: 'Decode a Runestone deck import string',
-        integration_types: [0, 1],
-        contexts: [0, 1, 2],
-        options: [
             {
-                type: 3,
-                name: 'import_string',
-                description: 'The /runestonebag import [...] string to decode',
-                required: true,
-                max_length: 6000,
+                type: 1,
+                name: 'browse',
+                description: 'Browse the public Runestone deck database',
+            },
+            {
+                type: 1,
+                name: 'send',
+                description: 'Send a public deck or one of your private decks',
+                options: [
+                    {
+                        type: 3,
+                        name: 'name',
+                        description: 'Pick a deck (start typing to search)',
+                        required: true,
+                        autocomplete: true,
+                    },
+                ],
+            },
+            {
+                type: 1,
+                name: 'decode',
+                description: 'Decode a Runestone deck import string',
+                options: [
+                    {
+                        type: 3,
+                        name: 'import_string',
+                        description: 'The /runestonebag import [...] string to decode',
+                        required: true,
+                        max_length: 6000,
+                    },
+                ],
             },
         ],
     },
@@ -245,8 +252,9 @@ export const COMMANDS = [
             {
                 type: 3,
                 name: 'name_or_id',
-                description: 'Card name or real card ID',
+                description: 'Pick a card (start typing to search)',
                 required: true,
+                autocomplete: true,
                 max_length: 100,
             },
         ],
@@ -386,24 +394,67 @@ function statRank(format) {
     }
 }
 
-function statLines(item) {
+// Discord ANSI colours are the classic 16-colour terminal palette. Map the
+// exact API hex colours to the nearest entry so item stats keep their in-game
+// colour inside ```ansi code blocks. Discord now supports 24-bit RGB ANSI
+// foreground colours (`\u001b[38;2;R;G;Bm`), so the exact API/site hex colour
+// can be emitted instead of being approximated by the old 16-colour palette.
+function hexToRgb(hex) {
+    if (typeof hex !== 'string') return null;
+    const match = hex.trim().match(/^#?([0-9a-f]{6})$/i);
+    if (!match) return null;
+    const n = parseInt(match[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function hexToAnsi(hex) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    return `\u001b[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m`;
+}
+
+function statColorFor(item, name, format, value) {
+    const apiColor = item?.statColors?.[name];
+    if (typeof apiColor === 'string' && hexToRgb(apiColor)) return apiColor;
+    if (format === 'curse' || Number(value) < 0) return '#ff5555';
+    if (format === 'enchant') return '#aaaaaa';
+    if (format === 'base') return '#00aa00';
+    if (name === 'armor' || name === 'agility') return '#33ccff';
+    return '#5555ff';
+}
+
+function statEntries(item) {
     if (!item || !item.stats) return [];
     const entries = [];
     for (const [name, v] of Object.entries(item.stats)) {
         const value = typeof v === 'object' && v !== null && 'value' in v ? v.value : v;
         const line = formatStat(name, value);
-        if (line !== null) entries.push({ name, line, format: inferStatFormat(name, value) });
+        if (line === null) continue;
+        const format = inferStatFormat(name, value);
+        const color = statColorFor(item, name, format, value);
+        entries.push({ name, line, format, value, color });
     }
     entries.sort((a, b) => {
         const rankDiff = statRank(a.format) - statRank(b.format);
         if (rankDiff !== 0) return rankDiff;
         return a.name.localeCompare(b.name);
     });
-    return entries.map((e) => e.line);
+    return entries;
+}
+
+function statLines(item) {
+    return statEntries(item).map((e) => e.line);
+}
+
+function ansiStatLines(item) {
+    return statEntries(item).map((e) => {
+        const ansi = hexToAnsi(e.color);
+        return ansi ? `${ansi}${e.line}\u001b[0m` : e.line;
+    });
 }
 
 // Exported for tests.
-export { formatStat, statLines, tierColor };
+export { formatStat, statLines, ansiStatLines, hexToAnsi, tierColor };
 
 // Render a build as a plain Discord link with its name hyperlinked (the
 // site's page does the previewing via its OpenGraph tags).
@@ -456,9 +507,9 @@ const handlers = {
                 inline: true,
             });
         }
-        const stats = statLines(item).slice(0, 18);
+        const stats = ansiStatLines(item).slice(0, 18);
         if (stats.length > 0) {
-            embed.addFields({ name: 'Stats', value: '```\n' + stats.join('\n').slice(0, 1000) + '\n```' });
+            embed.addFields({ name: 'Stats', value: '```ansi\n' + stats.join('\n').slice(0, 1000) + '\n```' });
         }
         if (texture) {
             embed.setThumbnail(`attachment://texture.${ext}`);
@@ -467,84 +518,42 @@ const handlers = {
         return { embeds: [embed] };
     },
 
-    async buildsSearch({ query }) {
-        const { builds } = await searchBuilds(query ? { q: query } : {});
-        if (builds.length === 0) {
-            return {
-                content: 'No public builds found' + (query ? ` for "${query}"` : '') + '.',
-                flags: MessageFlags.Ephemeral,
-            };
-        }
-        const lines = builds.slice(0, 5).map((b) => {
-            const meta = [b.region, b.class, b.spec].filter(Boolean).join(' · ');
-            const power = b.power ? ` · Power ${b.power}` : '';
-            const favs = b.favouriteCount ? ` · ${b.favouriteCount} fav(s)` : '';
-            return `[${escapeMarkdown(b.name || 'Untitled build')}](${SITE_URL}${b.url}) - ${meta || '-'}${power}${favs}`;
-        });
-        const more = builds.length > lines.length ? `\n...and ${builds.length - lines.length} more` : '';
-        return {
-            embeds: [
-                new EmbedBuilder()
-                    .setTitle(query ? `Public builds matching "${query}"` : 'Top public builds')
-                    .setDescription((lines.join('\n') + more).slice(0, 4096))
-                    .setColor(ACCENT)
-                    .setFooter({ text: `${SITE_URL}/database` }),
-            ],
-        };
+    async buildSearch({ query }, _client, interaction) {
+        await startBuildSearch(interaction, query);
+        return null;
     },
 
-    async buildsBrowse(_args, _client, interaction) {
-        // The viewer replies + edits its own interactive message.
+    async buildBrowse(_args, _client, interaction) {
         await handleBrowseStart(interaction);
         return null; // handled (replied) above
     },
 
-    async buildsMine(_args, _client, interaction) {
-        // The interaction itself identifies the caller (Discord guarantees
-        // interaction.user.id), so no linking flow is needed: the site trusts
-        // the bot via the shared STS_BOT_API_KEY, and the bot only ever asks
-        // about the caller's own id.
-        const { builds } = await getMyBuilds(interaction.user.id);
-        if (builds.length === 0) {
-            return {
-                content: 'You have no saved builds yet. Save one on the site first!',
-                flags: MessageFlags.Ephemeral,
-            };
-        }
-        const lines = builds.slice(0, 15).map((b, i) => {
-            const meta = [b.region, b.class, b.spec].filter(Boolean).join(' · ');
-            const label = escapeMarkdown(b.name || meta || 'Untitled build');
-            const status = b.isPublic ? 'public' : 'private';
-            return `${i + 1}. **${label}** - ${status}${b.power ? ` · Power ${b.power}` : ''}`;
-        });
-        const more = builds.length > lines.length ? `\n...and ${builds.length - lines.length} more` : '';
-        return {
-            content: `Your builds (${builds.length}):\n${lines.join('\n')}${more}\n\nSend one with \`/builds send\` - it lists your builds right above the input bar as you type.`,
-            flags: MessageFlags.Ephemeral,
-        };
+    async buildMine(_args, _client, interaction) {
+        await startBuildMine(interaction);
+        return null;
     },
 
-    async buildsSend({ build }, _client, interaction) {
-        // The caller's own id lets the site serve private builds too - the
-        // bot only ever asks about the caller, never an id they supply.
-        const buildData = await getBuildCard(build, interaction.user.id);
-        // Post the link as the command's own (non-ephemeral) response: it
-        // appears in the channel for EVERYONE. channel.send() can't be relied
-        // on - a user-installed app isn't a server member, so sending to a
-        // channel fails with 403 and the message would end up ephemeral
-        // (visible only to the invoker).
+    async buildSend({ source, build }, _client, interaction) {
         await interaction.deferReply();
-        await interaction.followUp({ content: buildLink(buildData) });
+        try {
+            const buildData = await getBuildCard(build, source === 'own' ? interaction.user.id : undefined);
+            await interaction.editReply({ content: buildLink(buildData) });
+        } catch (err) {
+            await interaction.editReply({ content: `Could not send that build: ${err.message}` }).catch(() => {});
+        }
         return null; // handled (replied) above - nothing for handleCommand to send
     },
 
-    async convert({ link }) {
-        // The site converts through the same decode/encode pair as the
-        // builder's import bar (it reads the old token, decodes it to the
-        // canonical legacy build string, and re-encodes it as a current
-        // token). A raw token is then saved through the API so the reply is a
-        // short /b/<id> link; an input that was already a saved link comes
-        // back as one.
+    async buildConvert({ link, own }, _client, interaction) {
+        if (own) {
+            const converted = await convertOwnedBuild(link, interaction.user.id);
+            return {
+                content: `Your converted build is now saved to your account: ${SITE_URL}${converted.url}`,
+                flags: MessageFlags.Ephemeral,
+            };
+        }
+        // Site converts through the same decode/encode pair as the builder's
+        // import bar; raw tokens are saved so the reply is a short /b/<id> link.
         const { token, url } = await convertBuild(link);
         let target = url;
         if (token && !url.startsWith('/b/')) {
@@ -575,35 +584,33 @@ const handlers = {
                             name: '/items info <name> [level]',
                             value: 'Pick an item (auto-lists above the input bar) and see its details. An optional masterwork level (auto-lists the levels the item actually has) shows that tier of stats; the max is shown by default.',
                         },
-                        { name: '/builds search <query?>', value: 'Search the public build database.' },
+                        { name: '/build search <query?>', value: 'Search the public build database privately; page through results and send a build publicly with its button.' },
                         {
-                            name: '/builds browse',
-                            value: 'Open the interactive build viewer: page through public builds and filter them by class, spec, region and sort right in Discord.',
+                            name: '/build browse',
+                            value: 'Open the private interactive build viewer: page through and filter public builds by class, spec, region and sort.',
                         },
-                        { name: '/builds mine', value: 'List your own builds.' },
+                        { name: '/build mine', value: 'Privately list your own builds with links and send buttons.' },
                         {
-                            name: '/builds send <build>',
-                            value: 'Pick one of your builds (auto-lists above the input bar) and send its link.',
-                        },
-                        {
-                            name: '/convert <link>',
-                            value: 'Convert an old build link (e.g. an odetomisery /builder/... link) into a current STS builder link.',
+                            name: '/build send <public|own> <build>',
+                            value: 'Pick a public build or one of your own builds via autocomplete and send it publicly.',
                         },
                         {
-                            name: '/save <name> <boss> <import_string> [notes]',
-                            value: 'Validate and archive a Runestone deck.',
+                            name: '/build convert <link> [own]',
+                            value: 'Convert an old build link into a current STS link; set own to save it to your Discord account.',
                         },
                         {
-                            name: '/deck <name_or_boss>',
-                            value: 'Show an archived decklist, its mana curve, and its import command.',
+                            name: '/deck save <name> <import_string>',
+                            value: 'Save a Runestone import string as a private STS deck. The Boss is detected automatically.',
                         },
+                        { name: '/deck browse', value: 'Privately browse public Runestone decks with send buttons.' },
+                        { name: '/deck send <name>', value: 'Send a public deck or one of your private decks via autocomplete.' },
                         {
-                            name: '/decode <import_string>',
-                            value: 'Decode a Runestone import string into a readable card list.',
+                            name: '/deck decode <import_string>',
+                            value: 'Decode a Runestone import string into a card list with a button to save it to STS.',
                         },
                         {
                             name: '/card <name_or_id>',
-                            value: 'Show a Runestone card\'s stats, cost, effect, and real ID.',
+                            value: 'Render a Runestone card image exactly like the site, with buttons for alternative art.',
                         },
                         { name: '/ping', value: 'Check the bot is online.' }
                     ),
@@ -653,251 +660,34 @@ const handlers = {
         };
     },
 
-    async save({ name, boss, import_string, notes }, _client, interaction) {
-        const deckName = String(name || '').trim();
-        if (!deckName) {
-            return { content: 'Give the deck a name.', flags: MessageFlags.Ephemeral };
+    async deckSave({ name, import_string }, _client, interaction) {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const result = await saveDeckFromImport(name, import_string, interaction.user.id);
+        if (!result.ok) {
+            await interaction.editReply({ content: result.error });
+            return null;
         }
-        const notesText = String(notes || '').trim();
-        const { cards } = await fetchRunestoneCards();
-        if (!cards?.length) {
-            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
-        }
-        const parsed = parseImportString(import_string || '');
-        if (!parsed.ok) {
-            return { content: parsed.error, flags: MessageFlags.Ephemeral };
-        }
-        const analysis = analyzeDeck(parsed.ids, cards, boss);
-        if (!analysis.ok) {
-            return { content: analysis.error, flags: MessageFlags.Ephemeral };
-        }
-        const saved = await saveRunestoneDeck({
-            name: deckName,
-            bossId: analysis.boss.id,
-            bossName: analysis.boss.name,
-            importString: analysis.importString,
-            cards: analysis.cards,
-            notes: notesText,
-            authorId: interaction.user.id,
-            authorName: interaction.user.globalName || interaction.user.username,
-        });
-        const deckUrl = saved?.deck?.deckUrl || null;
-        const embed = new EmbedBuilder()
-            .setTitle('Deck Saved')
-            .setDescription(`Saved **${escapeMarkdown(deckName)}** to the Runestone deck archive.`)
-            .setColor(ACCENT)
-            .addFields(
-                { name: 'Name', value: escapeMarkdown(deckName), inline: true },
-                { name: 'Boss', value: `${escapeMarkdown(analysis.boss.name)} (#${analysis.boss.id})`, inline: true },
-                { name: 'Cards', value: `${analysis.total} cards`, inline: true }
-            );
-        if (deckUrl) {
-            embed.setURL(`${SITE_URL}${deckUrl}`);
-            embed.addFields({
-                name: 'Deck Link',
-                value: `[Open deck on STS](${SITE_URL}${deckUrl})`,
-            });
-        }
-        if (notesText) {
-            embed.addFields({ name: 'Notes', value: escapeMarkdown(notesText).slice(0, 1024) });
-        }
-        embed.addFields({
-            name: 'Import String',
-            value: '```\n' + analysis.importString.slice(0, 1000) + '\n```',
-        });
-        if (saved?.deck?.id) {
-            embed.setFooter({ text: `Archive ID: ${saved.deck.id}` });
-        }
-        return { embeds: [embed] };
+        await interaction.editReply({ embeds: [result.embed] });
+        return null;
     },
 
-    async deck({ name_or_boss }, _client, interaction) {
-        const query = String(name_or_boss || '').trim();
-        if (!query) {
-            return { content: 'Provide a deck name or boss to search for.', flags: MessageFlags.Ephemeral };
-        }
-        const { decks = [] } = await searchRunestoneDecks(query);
-        if (!decks.length) {
-            return {
-                content: `No archived Runestone deck found for "${escapeMarkdown(query)}".`,
-                flags: MessageFlags.Ephemeral,
-            };
-        }
-        const lower = query.toLowerCase();
-        const selected =
-            decks.find((d) => (d.name || '').toLowerCase() === lower) ||
-            decks.find((d) => (d.bossName || '').toLowerCase() === lower) ||
-            decks[0];
-        const { cards } = await fetchRunestoneCards();
-        if (!cards?.length) {
-            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
-        }
-        const map = indexCards(cards);
-        let entries = entriesFromCounts(selected.cards || {}, map);
-        if (!entries.length) {
-            const parsed = parseImportString(selected.importString || '');
-            if (parsed.ok) entries = entriesFromCounts(groupImportIds(parsed.ids), map);
-        }
-        if (!entries.length) {
-            return {
-                content: 'That archived deck has no readable cards.',
-                flags: MessageFlags.Ephemeral,
-            };
-        }
-        const total = entries.reduce((sum, entry) => sum + entry.copies, 0);
-        const importString = selected.importString || formatDeckImport(entries);
-        const curve = formatManaCurve(entries);
-        const deckUrl =
-            selected.deckUrl ||
-            (selected.deckId
-                ? `/cards/deck/${encodeURIComponent(selected.deckId)}?v=${selected.deckRevision || 1}`
-                : null);
-        const embed = new EmbedBuilder()
-            .setTitle(selected.name || 'Runestone Deck')
-            .setURL(deckUrl ? `${SITE_URL}${deckUrl}` : `${SITE_URL}/cards/deck`)
-            .setColor(ACCENT)
-            .addFields(
-                {
-                    name: 'Boss',
-                    value: `${escapeMarkdown(selected.bossName || 'Unknown')}${
-                        selected.bossId ? ` (#${selected.bossId})` : ''
-                    }`,
-                    inline: true,
-                },
-                { name: 'Author', value: escapeMarkdown(selected.authorName || 'Unknown'), inline: true },
-                { name: 'Cards', value: `${total} cards`, inline: true }
-            );
-        if (deckUrl) {
-            embed.addFields({
-                name: 'Deck Link',
-                value: `[Open deck on STS](${SITE_URL}${deckUrl})`,
-            });
-        }
-        const decklistChunks = chunkLines(formatDeckEntries(entries), 950).slice(0, 8);
-        decklistChunks.forEach((chunk, index) => {
-            embed.addFields({
-                name: index === 0 ? 'Decklist' : `Decklist (${index + 1})`,
-                value: chunk || '—',
-            });
-        });
-        embed.addFields(
-            { name: 'Mana Curve', value: '```\n' + curve.text.slice(0, 1000) + '\n```' },
-            { name: 'Import Command', value: '```\n' + importString.slice(0, 1000) + '\n```' }
-        );
-        if (selected.notes) {
-            embed.addFields({ name: 'Notes', value: escapeMarkdown(selected.notes).slice(0, 1024) });
-        }
-        return { embeds: [embed] };
+    async deckBrowse(_args, _client, interaction) {
+        await startDeckBrowse(interaction);
+        return null;
     },
 
-    async decode({ import_string }, _client, interaction) {
-        const parsed = parseImportString(import_string || '');
-        if (!parsed.ok) {
-            return { content: parsed.error, flags: MessageFlags.Ephemeral };
-        }
-        const { cards } = await fetchRunestoneCards();
-        if (!cards?.length) {
-            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
-        }
-        const map = indexCards(cards);
-        const validIds = parsed.ids.filter((id) => map.has(id));
-        const unknownIds = [...new Set(parsed.ids.filter((id) => !map.has(id)))];
-        if (!validIds.length) {
-            const suffix = unknownIds.length ? ` Unknown IDs: ${unknownIds.slice(0, 20).join(', ')}.` : '';
-            return {
-                content: 'No valid Runestone card IDs were found.' + suffix,
-                flags: MessageFlags.Ephemeral,
-            };
-        }
-        const entries = entriesFromCounts(groupImportIds(validIds), map);
-        const embed = new EmbedBuilder()
-            .setTitle('Deck Decode')
-            .setColor(ACCENT)
-            .addFields(
-                { name: 'Total Cards', value: `${validIds.length}`, inline: true },
-                { name: 'Unique Cards', value: `${entries.length}`, inline: true }
-            );
-        const listChunks = chunkLines(formatDeckEntries(entries), 950).slice(0, 10);
-        listChunks.forEach((chunk, index) => {
-            embed.addFields({
-                name: index === 0 ? 'Card List' : `Card List (${index + 1})`,
-                value: chunk || '—',
-            });
-        });
-        if (unknownIds.length) {
-            embed.addFields({
-                name: 'Unknown IDs',
-                value: unknownIds.slice(0, 200).join(', ').slice(0, 1024),
-            });
-        }
-        embed.addFields({
-            name: 'Import String',
-            value: '```\n' + formatDeckImport(entries).slice(0, 1000) + '\n```',
-        });
-        return { embeds: [embed] };
+    async deckSend({ name }, _client, interaction) {
+        await sendDeckCommand(interaction, name);
+        return null;
+    },
+
+    async deckDecode({ import_string }) {
+        return buildDeckDecodeReply(import_string);
     },
 
     async card({ name_or_id }, _client, interaction) {
-        const query = String(name_or_id || '').trim();
-        if (!query) {
-            return { content: 'Provide a card name or ID.', flags: MessageFlags.Ephemeral };
-        }
-        const { cards } = await fetchRunestoneCards();
-        if (!cards?.length) {
-            return { content: 'Could not load Runestone cards right now.', flags: MessageFlags.Ephemeral };
-        }
-        const found = findRunestoneCard(cards, query);
-        if (!found.match) {
-            const suffix =
-                found.matches?.length > 1
-                    ? ` Multiple matches: ${found.matches
-                          .slice(0, 5)
-                          .map((c) => `${c.name} (#${c.id})`)
-                          .join(', ')}.`
-                    : '';
-            return {
-                content: `No Runestone card found for "${escapeMarkdown(query)}".${suffix}`,
-                flags: MessageFlags.Ephemeral,
-            };
-        }
-        const card = found.match;
-        const embed = new EmbedBuilder()
-            .setTitle(`${escapeMarkdown(card.name)} (#${card.id})`)
-            .setColor(ACCENT)
-            .setURL(`${SITE_URL}/cards`)
-            .addFields(
-                { name: 'Real ID', value: `#${card.id}`, inline: true },
-                { name: 'Cost', value: escapeMarkdown(formatCost(card.cost)), inline: true },
-                { name: 'Type', value: escapeMarkdown(card.tierRaw || card.type || 'Unknown'), inline: true }
-            );
-        if (card.power != null || card.health != null) {
-            embed.addFields({
-                name: 'Stats',
-                value: `Power ${card.power ?? '-'} / Health ${card.health ?? '-'}`,
-                inline: true,
-            });
-        }
-        if (card.rarity) {
-            embed.addFields({ name: 'Rarity', value: escapeMarkdown(card.rarity), inline: true });
-        }
-        if (Array.isArray(card.species) && card.species.length) {
-            embed.addFields({ name: 'Species', value: escapeMarkdown(card.species.join(' / ')), inline: true });
-        }
-        const description = formatDescription(card.description || '');
-        const effectChunks = description ? chunkLines(description.split('\n'), 950).slice(0, 12) : [];
-        if (effectChunks.length) {
-            effectChunks.forEach((chunk, index) => {
-                embed.addFields({
-                    name: index === 0 ? 'Effect' : `Effect (${index + 1})`,
-                    value: chunk || '—',
-                });
-            });
-        } else {
-            embed.addFields({ name: 'Effect', value: '—' });
-        }
-        return { embeds: [embed] };
-    },
-};
+        return startCard(interaction, name_or_id);
+    },};
 
 // Replies to the owner-only handlers when a non-owner invokes them.
 const OWNER_DENIAL = {
@@ -914,11 +704,18 @@ const subHandlers = {
     items: {
         info: handlers.itemsInfo,
     },
-    builds: {
-        search: handlers.buildsSearch,
-        browse: handlers.buildsBrowse,
-        mine: handlers.buildsMine,
-        send: handlers.buildsSend,
+    build: {
+        search: handlers.buildSearch,
+        browse: handlers.buildBrowse,
+        mine: handlers.buildMine,
+        send: handlers.buildSend,
+        convert: handlers.buildConvert,
+    },
+    deck: {
+        save: handlers.deckSave,
+        browse: handlers.deckBrowse,
+        send: handlers.deckSend,
+        decode: handlers.deckDecode,
     },
     notify: {
         add: handlers.notifyAdd,
@@ -944,13 +741,13 @@ export async function handleCommand(interaction, client) {
     // options.data for top-level commands (subcommands carry their own array).
     const args = isSub ? plainArgs(sub.options) : plainArgs(options.data);
     const reply = await fn(args, client, interaction);
-    // Handlers that already responded (e.g. /builds send) return null.
+    // Handlers that already responded (e.g. /build send) return null.
     if (reply) await interaction.reply(reply);
 }
 
 // Autocomplete for option pickers: /items info <name> lists matching item
-// names above the input bar; /builds send <build> lists the caller's own
-// builds, filtered by what they typed.
+// names above the input bar; /build send lists public builds or the caller's
+// own builds depending on the selected source.
 //
 // Discord gives autocomplete 3 seconds to respond - a slow site fetch past
 // that window makes respond() fail with 10062 (Unknown interaction). The
@@ -997,23 +794,67 @@ export async function handleAutocomplete(interaction) {
                 const levels = Array.isArray(item?.masterworkLevels) ? item.masterworkLevels : [];
                 choices = levels.slice(0, 25).map((lv) => ({ name: `Level ${lv}`, value: Number(lv) }));
             }
-        } else if (interaction.commandName === 'builds' && sub === 'send' && focused.name === 'build') {
+        } else if (interaction.commandName === 'build' && sub === 'send' && focused.name === 'build') {
             const userId = interaction.user.id;
-            const { builds } = await Promise.race([cached(`builds:${userId}`, () => getMyBuilds(userId)), timeout()]);
-            const query = String(focused.value || '').toLowerCase();
-            choices = builds
-                .filter((b) => {
+            const query = String(focused.value || '').trim();
+            const source = interaction.options.getString('source') || 'public';
+            if (source === 'own') {
+                const { builds } = await Promise.race([cached(`builds:${userId}`, () => getMyBuilds(userId)), timeout()]);
+                const lower = query.toLowerCase();
+                choices = builds
+                    .filter((b) => {
+                        if (!lower) return true;
+                        const haystack = [b.name, b.class, b.spec, b.region, b.id].filter(Boolean).join(' ').toLowerCase();
+                        return haystack.includes(lower);
+                    })
+                    .slice(0, 25)
+                    .map((b) => ({
+                        name: (b.name || [b.region, b.class, b.spec].filter(Boolean).join(' · ') || `Build ${b.id}`).slice(
+                            0,
+                            100
+                        ),
+                        value: b.id,
+                    }));
+            } else {
+                const { builds } = await Promise.race([
+                    cached(`publicbuilds:${query.toLowerCase()}`, () =>
+                        searchBuilds({ ...(query ? { q: query } : {}), page: '1', limit: '25', sort: 'top' })
+                    ),
+                    timeout(),
+                ]);
+                choices = (builds || []).slice(0, 25).map((b) => {
+                    const meta = [b.class, b.spec, b.region].filter(Boolean).join(' · ');
+                    const label = [b.name || meta || `Build ${b.id}`, (b.power ? 'Power ' + b.power : null)].filter(Boolean).join(' · ');
+                    return { name: label.slice(0, 100), value: b.id };
+                });
+            }
+        } else if (interaction.commandName === 'deck' && sub === 'send' && focused.name === 'name') {
+            const userId = interaction.user.id;
+            const query = String(focused.value || '').trim();
+            choices = await Promise.race([
+                cached(`decks:${userId}:${query.toLowerCase()}`, () => resolveDeckQueryForAutocomplete(query, userId)),
+                timeout(),
+            ]);
+            choices = (choices || []).slice(0, 25);
+        } else if (interaction.commandName === 'card' && focused.name === 'name_or_id') {
+            const query = String(focused.value || '').trim().toLowerCase();
+            const { cards } = await Promise.race([
+                cached('runestone-cards', () => fetchRunestoneCards()),
+                timeout(),
+            ]);
+            choices = (cards || [])
+                .filter((card) => {
                     if (!query) return true;
-                    const haystack = [b.name, b.class, b.spec, b.region, b.id].filter(Boolean).join(' ').toLowerCase();
+                    const haystack = [card.name, card.id, card.tierRaw || card.tier, card.type, card.rarity]
+                        .filter(Boolean)
+                        .join(' ')
+                        .toLowerCase();
                     return haystack.includes(query);
                 })
                 .slice(0, 25)
-                .map((b) => ({
-                    name: (b.name || [b.region, b.class, b.spec].filter(Boolean).join(' · ') || `Build ${b.id}`).slice(
-                        0,
-                        100
-                    ),
-                    value: b.id,
+                .map((card) => ({
+                    name: `${card.name} (#${card.id})`.slice(0, 100),
+                    value: String(card.id),
                 }));
         }
         await interaction.respond(choices);
