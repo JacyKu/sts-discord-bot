@@ -581,8 +581,8 @@ const handlers = {
         return null;
     },
 
-    async deckDecode({ import_string }) {
-        return buildDeckDecodeReply(import_string);
+    async deckDecode({ import_string }, _client, interaction) {
+        return buildDeckDecodeReply(import_string, interaction.user.id);
     },
 
     async card({ name_or_id }, _client, interaction) {

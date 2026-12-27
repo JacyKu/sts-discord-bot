@@ -42,7 +42,7 @@ export const ACCENT = 0x33ccff;
 const PER_PAGE = 5;
 
 const listingSessions = new Map(); // sid -> { type, userId, ... }
-const decodePending = new Map(); // sid -> { importString, at }
+const decodePending = new Map(); // sid -> { importString, at, userId }
 
 function newSid() {
     return crypto.randomBytes(6).toString('hex');
@@ -421,7 +421,7 @@ export async function saveDeckFromImport(name, importString, userId) {
 
 // ---- Deck decode / save action -----------------------------------------
 
-export async function buildDeckDecodeReply(importString) {
+export async function buildDeckDecodeReply(importString, userId) {
     const parsed = parseImportString(importString || '');
     if (!parsed.ok) return { content: parsed.error, flags: MessageFlags.Ephemeral };
     const { cards } = await fetchRunestoneCards();
@@ -437,7 +437,7 @@ export async function buildDeckDecodeReply(importString) {
     }
     const entries = entriesFromCounts(groupUnique(validIds), map);
     const sid = newSid();
-    decodePending.set(sid, { importString, at: Date.now() });
+    decodePending.set(sid, { importString, at: Date.now(), userId });
     const embed = new EmbedBuilder()
         .setTitle('Deck Decode')
         .setColor(ACCENT)
@@ -732,6 +732,13 @@ export async function handleCommandComponent(interaction) {
             });
             return true;
         }
+        if (pending.userId !== interaction.user.id) {
+            await interaction.reply({
+                content: 'This decode result belongs to another user - run `/deck decode` yourself to save it.',
+                flags: MessageFlags.Ephemeral,
+            });
+            return true;
+        }
         const modal = new ModalBuilder().setCustomId(`sts-deck-modal:${sid}`).setTitle('Save deck to STS');
         const input = new TextInputBuilder()
             .setCustomId('name')
@@ -777,6 +784,13 @@ export async function handleModalSubmit(interaction) {
     if (!pending || Date.now() - pending.at > 60 * 60 * 1000) {
         await interaction.reply({
             content: 'This decode result has expired - run `/deck decode` again.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
+    if (pending.userId !== interaction.user.id) {
+        await interaction.reply({
+            content: 'This decode result belongs to another user - run `/deck decode` yourself to save it.',
             flags: MessageFlags.Ephemeral,
         });
         return true;
