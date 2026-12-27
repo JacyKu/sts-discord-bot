@@ -127,14 +127,14 @@ export function convertOwnedBuild(link, discordId) {
 }
 
 // GET /api/v2/notifications -> { notifications } (public, newest first).
-export function getNotifications() {
+function getNotifications() {
     return get('/api/v2/notifications');
 }
 
 // POST /api/v2/notifications -> { notification } - owner-only /notify; shows
 // a banner on the site (type: info | warning | error). Deleting goes through
 // DELETE below.
-export function postNotification(message, author, type) {
+function postNotification(message, author, type) {
     return request('/api/v2/notifications', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + apiKey() },

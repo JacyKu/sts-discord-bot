@@ -272,7 +272,7 @@ export async function startDeckBrowse(interaction) {
 
 // ---- Deck rendering / saving -------------------------------------------
 
-export async function resolveDeckForUser(query, userId) {
+async function resolveDeckForUser(query, userId) {
     const q = String(query || '').trim();
     if (!q) return null;
     if (/^[A-Za-z0-9]{4,}$/.test(q)) {
@@ -299,7 +299,7 @@ export async function resolveDeckForUser(query, userId) {
     return getDeck(match.id);
 }
 
-export async function deckEmbed(deck, cards) {
+async function deckEmbed(deck, cards) {
     const cardMap = indexCards(cards);
     const state = deck.state && typeof deck.state === 'object' ? deck.state : {};
     const counts = state.deck || state.d || {};
@@ -343,7 +343,7 @@ export async function deckEmbed(deck, cards) {
     return embed;
 }
 
-export async function sendDeckById(interaction, deckId, { publicReply = true } = {}) {
+async function sendDeckById(interaction, deckId, { publicReply = true } = {}) {
     if (publicReply) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const deck = await getDeck(deckId);
     if (!deck || deck.deleted) {

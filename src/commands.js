@@ -395,7 +395,7 @@ function ansiStatLines(item) {
 }
 
 // Exported for tests.
-export { formatStat, statLines, ansiStatLines, hexToAnsi, tierColor };
+export { statLines };
 
 // Render a build as a plain Discord link with its name hyperlinked (the
 // site's page does the previewing via its OpenGraph tags).

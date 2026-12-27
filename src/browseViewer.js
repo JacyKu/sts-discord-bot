@@ -120,7 +120,7 @@ function selectRow(...menus) {
 // One select per action row: Discord's layout rejects a row whose children
 // exceed its width (selects are full-width, so two selects in one row fail
 // with COMPONENT_LAYOUT_WIDTH_EXCEEDED).
-export function filterMenus(sid, state, options, builds = [], hasMore = false) {
+function filterMenus(sid, state, options, builds = [], hasMore = false) {
     const classMenu = new StringSelectMenuBuilder()
         .setCustomId(`${BROWSE_PREFIX}:${sid}:class`)
         .setPlaceholder('Class: Any')

@@ -34,7 +34,7 @@ export function parseImportString(value) {
     return { ok: true, ids: tokens.map(Number) };
 }
 
-export function groupImportIds(ids) {
+function groupImportIds(ids) {
     const counts = {};
     for (const id of ids) counts[id] = (counts[id] || 0) + 1;
     return counts;
@@ -61,7 +61,7 @@ export function parseCost(cost) {
     return result;
 }
 
-export function formatCost(cost) {
+function formatCost(cost) {
     const parsed = parseCost(cost);
     const parts = [];
     if (parsed.nihilo) parts.push(`${parsed.nihilo} Nihilo`);
@@ -182,7 +182,7 @@ export function analyzeDeck(ids, cards, bossInput) {
     };
 }
 
-export function manaCurve(entries) {
+function manaCurve(entries) {
     const buckets = new Map();
     let totalCost = 0;
     let totalCards = 0;
