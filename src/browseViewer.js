@@ -57,7 +57,9 @@ async function filterOptions() {
     const specs = Array.isArray(data?.classes)
         ? [
               ...new Set(
-                  data.classes.flatMap((c) => (Array.isArray(c.specs) ? c.specs.map((s) => String(s.specName || '').trim()).filter(Boolean) : []))
+                  data.classes.flatMap((c) =>
+                      Array.isArray(c.specs) ? c.specs.map((s) => String(s.specName || '').trim()).filter(Boolean) : []
+                  )
               ),
           ].sort((a, b) => a.localeCompare(b))
         : [];
@@ -86,7 +88,8 @@ function filterLabel(state) {
     if (state.class) parts.push(`Class ${capitalize(state.class)}`);
     if (state.spec) parts.push(`Spec ${state.spec}`);
     if (state.region) parts.push(`Region ${state.region}`);
-    if (state.sort && state.sort !== 'top') parts.push(`Sort: ${SORTS.find((s) => s.value === state.sort)?.label || state.sort}`);
+    if (state.sort && state.sort !== 'top')
+        parts.push(`Sort: ${SORTS.find((s) => s.value === state.sort)?.label || state.sort}`);
     return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -127,9 +130,10 @@ function filterMenus(sid, state, options, builds = [], hasMore = false) {
         .setMinValues(0)
         .setMaxValues(1)
         .addOptions(
-            [{ label: 'Any class', value: 'any' }, ...options.classes.map((c) => ({ label: capitalize(c), value: c }))].map(
-                (o) => ({ ...o, default: state.class === o.value })
-            )
+            [
+                { label: 'Any class', value: 'any' },
+                ...options.classes.map((c) => ({ label: capitalize(c), value: c })),
+            ].map((o) => ({ ...o, default: state.class === o.value }))
         );
     const specMenu = new StringSelectMenuBuilder()
         .setCustomId(`${BROWSE_PREFIX}:${sid}:spec`)
@@ -204,9 +208,7 @@ function buildEmbed(state, result) {
         .setTitle('Public builds database')
         .setColor(ACCENT)
         .setURL(DATABASE_URL)
-        .setDescription(
-            lines.length > 0 ? lines.join('\n').slice(0, 4000) : 'No public builds match those filters.'
-        );
+        .setDescription(lines.length > 0 ? lines.join('\n').slice(0, 4000) : 'No public builds match those filters.');
     const filterLine = filterLabel(state);
     if (filterLine) embed.addFields({ name: 'Filters', value: filterLine });
     embed.setFooter({
@@ -230,11 +232,17 @@ export async function handleBrowseStart(interaction) {
         result = await fetchPage(state);
     } catch (err) {
         await interaction.editReply({
-            content: `The site is unreachable right now (${err.message}). Try again later.`,
+            content: 'The site is unreachable right now. Try again later.',
         });
         return;
     }
-    sessions.set(sid, { state, messageId: null, channelId: interaction.channelId, userId: interaction.user.id, at: Date.now() });
+    sessions.set(sid, {
+        state,
+        messageId: null,
+        channelId: interaction.channelId,
+        userId: interaction.user.id,
+        at: Date.now(),
+    });
     await interaction.editReply({
         embeds: [buildEmbed(state, result)],
         components: filterMenus(sid, state, options, result.builds, Boolean(result.hasMore)),
@@ -301,7 +309,7 @@ export async function handleBrowseComponent(interaction) {
         result = await fetchPage(state);
     } catch (err) {
         await interaction.reply({
-            content: `The site is unreachable right now (${err.message}).`,
+            content: 'The site is unreachable right now.',
             flags: MessageFlags.Ephemeral,
         });
         return;
@@ -313,7 +321,7 @@ export async function handleBrowseComponent(interaction) {
             result = await fetchPage(state);
         } catch (err) {
             await interaction.reply({
-                content: `The site is unreachable right now (${err.message}).`,
+                content: 'The site is unreachable right now.',
                 flags: MessageFlags.Ephemeral,
             });
             return;

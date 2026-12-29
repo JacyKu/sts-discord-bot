@@ -131,10 +131,7 @@ function pageRow(sid, page, hasMore, extraLabel = null) {
     );
     if (extraLabel) {
         row.addComponents(
-            new ButtonBuilder()
-                .setLabel(extraLabel.label)
-                .setStyle(ButtonStyle.Link)
-                .setURL(extraLabel.url)
+            new ButtonBuilder().setLabel(extraLabel.label).setStyle(ButtonStyle.Link).setURL(extraLabel.url)
         );
     }
     return row;
@@ -148,9 +145,7 @@ function buildSearchEmbed(query, result, page) {
         .setTitle(query ? `Public builds matching “${escapeMarkdown(query)}”` : 'Top public builds')
         .setURL(`${SITE_URL}/database`)
         .setColor(ACCENT)
-        .setDescription(
-            lines.length > 0 ? lines.join('\n').slice(0, 4000) : 'No public builds match that search.'
-        )
+        .setDescription(lines.length > 0 ? lines.join('\n').slice(0, 4000) : 'No public builds match that search.')
         .setFooter({
             text: `Page ${page} · ${PER_PAGE} per page · sent builds post publicly in the channel`,
         });
@@ -198,7 +193,10 @@ function buildMineEmbed(builds, page, total) {
             text: `${total} build${total === 1 ? '' : 's'} · Page ${page} · ${PER_PAGE} per page`,
         });
     if (builds.length) {
-        embed.addFields({ name: 'Page summary', value: `${publicCount} public · ${builds.length - publicCount} private` });
+        embed.addFields({
+            name: 'Page summary',
+            value: `${publicCount} public · ${builds.length - publicCount} private`,
+        });
     }
     return embed;
 }
@@ -223,7 +221,9 @@ export async function startBuildMine(interaction) {
     const sendRow = sendBuildsRow(pageBuilds, 'own');
     if (sendRow) components.push(sendRow);
     if (builds.length > PER_PAGE) {
-        components.push(pageRow(sid, 1, builds.length > PER_PAGE, { label: 'Open my builds', url: `${SITE_URL}/my-builds` }));
+        components.push(
+            pageRow(sid, 1, builds.length > PER_PAGE, { label: 'Open my builds', url: `${SITE_URL}/my-builds` })
+        );
     }
     await interaction.editReply({ embeds: [buildMineEmbed(pageBuilds, 1, builds.length)], components });
 }
@@ -266,7 +266,9 @@ export async function startDeckBrowse(interaction) {
     const components = [];
     const sendRow = sendDecksRow(result.decks);
     if (sendRow) components.push(sendRow);
-    components.push(pageRow(sid, 1, Boolean(result.hasMore), { label: 'Open deck database', url: `${SITE_URL}/decks` }));
+    components.push(
+        pageRow(sid, 1, Boolean(result.hasMore), { label: 'Open deck database', url: `${SITE_URL}/decks` })
+    );
     await interaction.editReply({ embeds: [deckBrowseEmbed(result.decks, 1)], components });
 }
 
@@ -278,7 +280,11 @@ async function resolveDeckForUser(query, userId) {
     if (/^[A-Za-z0-9]{4,}$/.test(q)) {
         try {
             const deck = await getDeck(q);
-            if (deck && !deck.deleted) return deck;
+            if (deck && !deck.deleted) {
+                if (deck.isPublic) return deck;
+                const own = await getUserDecks(userId).catch(() => ({ decks: [] }));
+                if ((own.decks || []).some((d) => d.id === deck.id)) return deck;
+            }
         } catch (e) {
             // Not a deck id, fall back to name lookup.
         }
@@ -349,6 +355,12 @@ async function sendDeckById(interaction, deckId, { publicReply = true } = {}) {
     if (!deck || deck.deleted) {
         return { error: `No deck found for “${escapeMarkdown(deckId)}”.` };
     }
+    if (!deck.isPublic) {
+        const own = await getUserDecks(interaction.user.id).catch(() => ({ decks: [] }));
+        if (!(own.decks || []).some((d) => d.id === deck.id)) {
+            return { error: `No deck found for “${escapeMarkdown(deckId)}”.` };
+        }
+    }
     const { cards } = await fetchRunestoneCards();
     if (!cards?.length) return { error: 'Could not load Runestone cards right now.' };
     const embed = await deckEmbed(deck, cards);
@@ -366,7 +378,8 @@ async function publicDeckReply(interaction, deckId) {
         }
         await interaction.editReply({ embeds: [result.embed] });
     } catch (err) {
-        await interaction.editReply({ content: `Could not send that deck: ${err.message}` }).catch(() => {});
+        console.error('Sending deck failed:', err);
+        await interaction.editReply({ content: 'Could not send that deck. Try again later.' }).catch(() => {});
     }
 }
 
@@ -405,10 +418,7 @@ export async function saveDeckFromImport(name, importString, userId) {
     if (saved?.id && deckUrl) {
         components.push(
             new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setLabel('Open deck')
-                    .setStyle(ButtonStyle.Link)
-                    .setURL(`${SITE_URL}${deckUrl}`),
+                new ButtonBuilder().setLabel('Open deck').setStyle(ButtonStyle.Link).setURL(`${SITE_URL}${deckUrl}`),
                 new ButtonBuilder()
                     .setCustomId(`sts-deck-send:${saved.id}`)
                     .setLabel('Send deck')
@@ -521,8 +531,7 @@ function cardComponents(card, selectedAltId, ingame = false) {
 }
 
 async function cardReply(card, selectedAltId = null, ingame = false) {
-    const selectedAlt =
-        !ingame && selectedAltId ? (card.alts || []).find((alt) => alt.id === selectedAltId) : null;
+    const selectedAlt = !ingame && selectedAltId ? (card.alts || []).find((alt) => alt.id === selectedAltId) : null;
     const fileName = `card-${card.id}.png`;
     const image = await fetchRunestoneCardImage(
         card.id,
@@ -578,10 +587,16 @@ export async function autocompleteOwnDecks(userId) {
 }
 
 export async function resolveDeckQueryForAutocomplete(query, userId) {
-    const q = String(query || '').trim().toLowerCase();
+    const q = String(query || '')
+        .trim()
+        .toLowerCase();
     const [publicDecks, ownDecks] = await Promise.all([
-        listPublicDecks({ q, page: 1, limit: 25, sort: 'updated' }).then((r) => r.decks || []).catch(() => []),
-        getUserDecks(userId).then((r) => r.decks || []).catch(() => []),
+        listPublicDecks({ q, page: 1, limit: 25, sort: 'updated' })
+            .then((r) => r.decks || [])
+            .catch(() => []),
+        getUserDecks(userId)
+            .then((r) => r.decks || [])
+            .catch(() => []),
     ]);
     const seen = new Set();
     const out = [];
@@ -684,9 +699,7 @@ async function pageListing(interaction, parts) {
         const components = [];
         const sendRow = sendDecksRow(session.decks, (page - 1) * PER_PAGE);
         if (sendRow) components.push(sendRow);
-        components.push(
-            pageRow(sid, page, session.hasMore, { label: 'Open deck database', url: `${SITE_URL}/decks` })
-        );
+        components.push(pageRow(sid, page, session.hasMore, { label: 'Open deck database', url: `${SITE_URL}/decks` }));
         await interaction.update({
             embeds: [deckBrowseEmbed(session.decks, page)],
             components,
@@ -706,7 +719,8 @@ export async function handleCommandComponent(interaction) {
             const buildData = await getBuildCard(buildId, source === 'own' ? interaction.user.id : undefined);
             await interaction.editReply({ content: buildLink(buildData) });
         } catch (err) {
-            await interaction.editReply({ content: `Could not send that build: ${err.message}` }).catch(() => {});
+            console.error('Sending build failed:', err);
+            await interaction.editReply({ content: 'Could not send that build. Try again later.' }).catch(() => {});
         }
         return true;
     }
@@ -762,13 +776,19 @@ export async function handleCommandComponent(interaction) {
             const { cards } = await fetchRunestoneCards();
             const card = (cards || []).find((c) => Number(c.id) === cardId);
             if (!card) {
-                await interaction.followUp({ content: 'That card is no longer available.', flags: MessageFlags.Ephemeral });
+                await interaction.followUp({
+                    content: 'That card is no longer available.',
+                    flags: MessageFlags.Ephemeral,
+                });
                 return true;
             }
             const reply = await cardReply(card, altId, ingame);
             await interaction.editReply({ ...reply, attachments: [] });
         } catch (err) {
-            await interaction.followUp({ content: `Could not render that card: ${err.message}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+            console.error('Rendering card failed:', err);
+            await interaction
+                .followUp({ content: 'Could not render that card. Try again later.', flags: MessageFlags.Ephemeral })
+                .catch(() => {});
         }
         return true;
     }
@@ -806,7 +826,8 @@ export async function handleModalSubmit(interaction) {
         decodePending.delete(sid);
         await interaction.editReply({ embeds: [result.embed], components: result.components });
     } catch (err) {
-        await interaction.editReply({ content: `Could not save that deck: ${err.message}` }).catch(() => {});
+        console.error('Saving deck failed:', err);
+        await interaction.editReply({ content: 'Could not save that deck. Try again later.' }).catch(() => {});
     }
     return true;
 }
@@ -831,6 +852,7 @@ export async function sendDeckCommand(interaction, query) {
         }
         await interaction.editReply({ embeds: [embed] });
     } catch (err) {
-        await interaction.editReply({ content: `Could not send that deck: ${err.message}` }).catch(() => {});
+        console.error('Sending deck failed:', err);
+        await interaction.editReply({ content: 'Could not send that deck. Try again later.' }).catch(() => {});
     }
 }

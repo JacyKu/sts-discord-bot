@@ -480,7 +480,8 @@ const handlers = {
             const buildData = await getBuildCard(build, source === 'own' ? interaction.user.id : undefined);
             await interaction.editReply({ content: buildLink(buildData) });
         } catch (err) {
-            await interaction.editReply({ content: `Could not send that build: ${err.message}` }).catch(() => {});
+            console.error('Sending build failed:', err);
+            await interaction.editReply({ content: 'Could not send that build. Try again later.' }).catch(() => {});
         }
         return null; // handled (replied) above - nothing for handleCommand to send
     },
@@ -523,7 +524,7 @@ const handlers = {
                     .addFields(
                         {
                             name: '`/items info <name> [level]`',
-                            value: 'View an item\'s stats, tier, location and texture.',
+                            value: "View an item's stats, tier, location and texture.",
                         },
                         { name: '`/build search [query]`', value: 'Search public builds privately.' },
                         { name: '`/build browse`', value: 'Browse and filter public builds privately.' },
@@ -587,7 +588,8 @@ const handlers = {
 
     async card({ name_or_id }, _client, interaction) {
         return startCard(interaction, name_or_id);
-    },};
+    },
+};
 
 const subHandlers = {
     items: {
@@ -640,6 +642,19 @@ export async function handleCommand(interaction, client) {
 const AUTOCOMPLETE_TIMEOUT_MS = 2500;
 const autocompleteCache = new Map();
 const AUTOCACHE_TTL_MS = 5 * 60 * 1000;
+const AUTOCACHE_MAX_ENTRIES = 500;
+
+function setAutocompleteCache(key, value) {
+    const now = Date.now();
+    for (const [entryKey, entry] of autocompleteCache) {
+        if (now - entry.at >= AUTOCACHE_TTL_MS) autocompleteCache.delete(entryKey);
+    }
+    autocompleteCache.delete(key);
+    while (autocompleteCache.size >= AUTOCACHE_MAX_ENTRIES) {
+        autocompleteCache.delete(autocompleteCache.keys().next().value);
+    }
+    autocompleteCache.set(key, { at: now, value });
+}
 
 export async function handleAutocomplete(interaction) {
     const sub = interaction.options.getSubcommand(false);
@@ -654,7 +669,7 @@ export async function handleAutocomplete(interaction) {
         const hit = autocompleteCache.get(key);
         if (hit && Date.now() - hit.at < AUTOCACHE_TTL_MS) return Promise.resolve(hit.value);
         return load().then((value) => {
-            autocompleteCache.set(key, { at: Date.now(), value });
+            setAutocompleteCache(key, value);
             return value;
         });
     };
@@ -683,20 +698,27 @@ export async function handleAutocomplete(interaction) {
             const query = String(focused.value || '').trim();
             const source = interaction.options.getString('source') || 'public';
             if (source === 'own') {
-                const { builds } = await Promise.race([cached(`builds:${userId}`, () => getMyBuilds(userId)), timeout()]);
+                const { builds } = await Promise.race([
+                    cached(`builds:${userId}`, () => getMyBuilds(userId)),
+                    timeout(),
+                ]);
                 const lower = query.toLowerCase();
                 choices = builds
                     .filter((b) => {
                         if (!lower) return true;
-                        const haystack = [b.name, b.class, b.spec, b.region, b.id].filter(Boolean).join(' ').toLowerCase();
+                        const haystack = [b.name, b.class, b.spec, b.region, b.id]
+                            .filter(Boolean)
+                            .join(' ')
+                            .toLowerCase();
                         return haystack.includes(lower);
                     })
                     .slice(0, 25)
                     .map((b) => ({
-                        name: (b.name || [b.region, b.class, b.spec].filter(Boolean).join(' · ') || `Build ${b.id}`).slice(
-                            0,
-                            100
-                        ),
+                        name: (
+                            b.name ||
+                            [b.region, b.class, b.spec].filter(Boolean).join(' · ') ||
+                            `Build ${b.id}`
+                        ).slice(0, 100),
                         value: b.id,
                     }));
             } else {
@@ -721,11 +743,10 @@ export async function handleAutocomplete(interaction) {
             ]);
             choices = (choices || []).slice(0, 25);
         } else if (interaction.commandName === 'card' && focused.name === 'name_or_id') {
-            const query = String(focused.value || '').trim().toLowerCase();
-            const { cards } = await Promise.race([
-                cached('runestone-cards', () => fetchRunestoneCards()),
-                timeout(),
-            ]);
+            const query = String(focused.value || '')
+                .trim()
+                .toLowerCase();
+            const { cards } = await Promise.race([cached('runestone-cards', () => fetchRunestoneCards()), timeout()]);
             choices = (cards || [])
                 .filter((card) => {
                     if (!query) return true;

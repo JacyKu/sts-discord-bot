@@ -14,7 +14,12 @@ if (!token) {
 }
 
 // Only interactions are handled, so no privileged intents are required.
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    // User-controlled names can contain mention syntax; never let the bot
+    // turn them into pings.
+    allowedMentions: { parse: [] },
+});
 
 function pruneAllSessions() {
     pruneSessions();
@@ -57,10 +62,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
     } catch (err) {
         console.error('Command failed:', err);
-        // Surface the underlying error (e.g. "build is not public") so the
-        // user knows what went wrong; the generic text stays as a fallback.
         const message = {
-            content: err && err.message ? `Error: ${err.message}` : 'Something went wrong. Try again later.',
+            content: 'Something went wrong. Try again later.',
             flags: MessageFlags.Ephemeral,
         };
         try {

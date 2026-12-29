@@ -10,19 +10,14 @@ async function request(path, { method = 'GET', headers = {}, body } = {}) {
             method,
             headers: { Accept: 'application/json', ...headers },
             body: body != null ? JSON.stringify(body) : undefined,
+            signal: AbortSignal.timeout(15000),
         });
     } catch (err) {
-        throw new Error(`Cannot reach ${SITE_URL}: ${err.cause?.code || err.message}`);
+        throw new Error('Could not reach the STS site.');
     }
     if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try {
-            const body = await res.json();
-            if (body && body.error) detail = body.error;
-        } catch (err) {
-            // non-JSON error body; keep the status code
-        }
-        throw new Error(detail);
+        if (res.status === 404) throw new Error('Not found.');
+        throw new Error('The STS site returned an error.');
     }
     return res.json();
 }
@@ -162,22 +157,16 @@ export async function fetchRunestoneCardImage(cardId, altId = null, mode = null)
     const qs = mode === 'ingame' ? '?mode=ingame' : altId ? '?art=' + encodeURIComponent(altId) : '';
     let res;
     try {
-        res = await fetch(
-            SITE_URL + '/api/v2/runestones/cards/' + encodeURIComponent(String(cardId)) + '/image' + qs,
-            { headers: { Accept: 'image/png' }, signal: AbortSignal.timeout(20000) }
-        );
+        res = await fetch(SITE_URL + '/api/v2/runestones/cards/' + encodeURIComponent(String(cardId)) + '/image' + qs, {
+            headers: { Accept: 'image/png' },
+            signal: AbortSignal.timeout(20000),
+        });
     } catch (err) {
-        throw new Error(`Cannot reach ${SITE_URL}: ${err.cause?.code || err.message}`);
+        throw new Error('Could not reach the STS site.');
     }
     if (!res.ok) {
-        let detail = `HTTP ${res.status}`;
-        try {
-            const body = await res.json();
-            if (body && body.error) detail = body.error;
-        } catch (e) {
-            // non-JSON error body
-        }
-        throw new Error(detail);
+        if (res.status === 404) throw new Error('Not found.');
+        throw new Error('The STS site returned an error.');
     }
     const buffer = Buffer.from(await res.arrayBuffer());
     return { buffer, contentType: res.headers.get('content-type') || 'image/png' };
