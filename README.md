@@ -39,7 +39,3 @@ npm run register:bot
 Then start the bot with `npm run start:bot`.
 
 `npm run register:bot` registers the slash commands and prints the install links to add the app to a server or your own account. Use `npm run dev:bot` instead of `start:bot` while working on the bot.
-
-## Source
-
-The source for the bot lives at [JacyKu/sts-discord-bot](https://github.com/JacyKu/sts-discord-bot).
